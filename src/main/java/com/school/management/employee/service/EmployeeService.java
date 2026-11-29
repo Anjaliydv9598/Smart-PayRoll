@@ -1,7 +1,6 @@
 
 package com.school.management.employee.service;
 
-import com.school.management.admin.numberseries.service.EmployeeNumberSeriesService;
 import com.school.management.employee.dto.EmployeeRequest;
 import com.school.management.employee.dto.EmployeeSearchRequest;
 import com.school.management.employee.entity.Employee;
@@ -10,7 +9,6 @@ import com.school.management.employee.repository.EmployeeRepository;
 import com.school.management.exception.EmployeeNotFoundException;
 
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
 import java.util.Arrays;
 import java.util.List;
@@ -19,42 +17,41 @@ import java.util.List;
 public class EmployeeService {
 
     private final EmployeeRepository employeeRepository;
-    private final EmployeeNumberSeriesService numberSeriesService;
 
-    public EmployeeService(
-            EmployeeRepository employeeRepository,
-            EmployeeNumberSeriesService numberSeriesService) {
-
+    public EmployeeService(EmployeeRepository employeeRepository) {
         this.employeeRepository = employeeRepository;
-        this.numberSeriesService = numberSeriesService;
     }
 
-    // Map Employee Role to Number Series Department
-    private String getDepartmentForRole(Role role) {
+    // Generate Employee ID
+    private String generateEmployeeId(Role role) {
 
-        if (role == null) {
-            throw new IllegalArgumentException(
-                    "Employee role is required"
+        String prefix;
+
+        switch (role) {
+
+            case TEACHER -> prefix = "T";
+
+            case PRINCIPAL -> prefix = "P";
+
+            case SUPPORT_STAFF -> prefix = "SS";
+
+            case ACCOUNTS_STAFF -> prefix = "AS";
+
+            default -> throw new IllegalArgumentException(
+                    "Invalid employee role"
             );
         }
 
-        return switch (role) {
-            case TEACHER -> "TEACHER";
-            case PRINCIPAL -> "PRINCIPAL";
-            case ACCOUNTS_STAFF -> "ACCOUNTS_STAFF";
-            case SUPPORT_STAFF -> "SUPPORT_STAFF";
-        };
+        int nextNumber = employeeRepository
+                .findByEmpIdStartingWith(prefix)
+                .size() + 1;
+
+        return prefix + String.format("%03d", nextNumber);
     }
 
-    // Save Employee with automatically generated Employee ID
-    @Transactional
+
+    // Save Employee
     public Employee saveEmployee(EmployeeRequest request) {
-
-        if (request == null) {
-            throw new IllegalArgumentException(
-                    "Employee request is required"
-            );
-        }
 
         Employee employee = new Employee();
 
@@ -91,25 +88,17 @@ public class EmployeeService {
         employee.setLeavingDate(request.getLeavingDate());
         employee.setTaxLiability(request.getTaxLiability());
 
-        // Generate Employee ID using Admin Number Series
-        String department = getDepartmentForRole(request.getRole());
-
-        String employeeId =
-                numberSeriesService.generateNextEmployeeId(department);
-
-        employee.setEmpId(employeeId);
+        // Generate Employee ID
+        employee.setEmpId(
+                generateEmployeeId(request.getRole())
+        );
 
         return employeeRepository.save(employee);
     }
 
+
     // Search Employees
     public List<Employee> searchEmployees(EmployeeSearchRequest request) {
-
-        if (request == null) {
-            throw new IllegalArgumentException(
-                    "Search request is required"
-            );
-        }
 
         // Search by Employee ID
         if (request.getEmpIds() != null &&
@@ -133,6 +122,7 @@ public class EmployeeService {
             return employees;
         }
 
+
         // Search by Joining Date
         if (request.getJoiningDate() != null) {
 
@@ -149,6 +139,7 @@ public class EmployeeService {
 
             return employees;
         }
+
 
         // Search by Leaving Date
         if (request.getLeavingDate() != null) {
@@ -167,6 +158,7 @@ public class EmployeeService {
             return employees;
         }
 
+
         // Search by Name
         if (request.getName() != null &&
                 !request.getName().isBlank()) {
@@ -184,6 +176,7 @@ public class EmployeeService {
 
             return employees;
         }
+
 
         throw new IllegalArgumentException(
                 "Please enter at least one search criteria"

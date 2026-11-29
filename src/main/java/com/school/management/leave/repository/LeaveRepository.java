@@ -26,6 +26,8 @@ public interface LeaveRepository
             LocalDate date2
     );
 
+    List<Leave> findByEmployee_EmpId(String empId);
+
     Optional<Leave>
     findByEmployeeAndStatusAndStartDateLessThanEqualAndEndDateGreaterThanEqual(
             Employee employee,

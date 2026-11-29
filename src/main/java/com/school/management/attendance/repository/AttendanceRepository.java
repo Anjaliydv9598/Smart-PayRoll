@@ -20,6 +20,8 @@ public interface AttendanceRepository
 
     List<Attendance> findByEmployee(Employee employee);
 
+    List<Attendance> findByEmployee_EmpId(String empId);
+
     List<Attendance> findByAttendanceDateAndPunchInIsNull(
             LocalDate attendanceDate
     );

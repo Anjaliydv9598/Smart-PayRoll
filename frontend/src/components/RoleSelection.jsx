@@ -1,8 +1,7 @@
-
 import React from "react";
 import "./RoleSelection.css";
 
-function RoleSelection({ onAdminClick, onStudentClick }) {
+function RoleSelection({ onAdminClick, onStudentClick, onStaffClick }) {
     return (
         <div className="role-page">
             <div className="role-content">
@@ -30,7 +29,6 @@ function RoleSelection({ onAdminClick, onStudentClick }) {
                         <span className="role-arrow">→</span>
                     </div>
 
-
                     <div
                         className="role-card"
                         onClick={onStudentClick}
@@ -44,8 +42,11 @@ function RoleSelection({ onAdminClick, onStudentClick }) {
                         <span className="role-arrow">→</span>
                     </div>
 
-
-                    <div className="role-card">
+                    <div
+                        className="role-card"
+                        onClick={onStaffClick}
+                        style={{ cursor: "pointer" }}
+                    >
                         <div className="role-icon">👨‍🏫</div>
                         <h3>Staff</h3>
                         <p>Manage your attendance, salary and personal details.</p>

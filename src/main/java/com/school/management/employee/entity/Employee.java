@@ -96,4 +96,8 @@ public  class Employee {
     // Employee Role
     @Enumerated(EnumType.STRING)
     private Role role;
+
+    public Long getId() {
+        return null;
+    }
 }
