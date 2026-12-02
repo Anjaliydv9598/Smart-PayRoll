@@ -7,12 +7,12 @@ import lombok.Data;
 @Builder
 public class AuthUserResponse {
     private Long accountId;
-    private Long employeeId;
+    private String employeeId;
     private String staffId;
     private String name;
     private String email;
-    private String employeeRole; // TEACHER, PRINCIPAL, etc.
-    private String authRole;     // STAFF or ADMIN
+    private String employeeRole;
+    private String authRole;
     private boolean active;
     private boolean mustChangePassword;
 }

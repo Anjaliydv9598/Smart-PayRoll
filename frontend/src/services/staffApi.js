@@ -39,7 +39,7 @@ async function request(endpoint, options = {}) {
 }
 
 export const staffApi = {
-    // 1. Auth Endpoints (/api/auth)
+    // 1. Auth & Registration Endpoints (/api/auth)
     login: async (identifier, password) => {
         const user = await request('/api/auth/login', {
             method: 'POST',
@@ -49,6 +49,27 @@ export const staffApi = {
             await request('/api/auth/logout', { method: 'POST' });
             throw new Error('Access denied: Only STAFF accounts can access the Staff Portal.');
         }
+        sessionStorage.setItem('smart_payroll_staff', JSON.stringify(user));
+        return user;
+    },
+
+    sendRegistrationOtp: (payload) =>
+        request('/api/auth/register/send-otp', {
+            method: 'POST',
+            body: JSON.stringify(payload),
+        }),
+
+    resendRegistrationOtp: (email) =>
+        request('/api/auth/register/resend-otp', {
+            method: 'POST',
+            body: JSON.stringify({ email }),
+        }),
+
+    verifyRegistrationOtp: async (email, otp) => {
+        const user = await request('/api/auth/register/verify-otp', {
+            method: 'POST',
+            body: JSON.stringify({ email, otp }),
+        });
         sessionStorage.setItem('smart_payroll_staff', JSON.stringify(user));
         return user;
     },

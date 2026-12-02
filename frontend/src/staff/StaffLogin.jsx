@@ -3,7 +3,7 @@ import { ShieldCheck, UserCheck, Lock, Eye, EyeOff, AlertCircle, ArrowRight, Arr
 import { staffApi } from '../services/staffApi';
 import './StaffLogin.css';
 
-export default function StaffLogin({ onLoginSuccess, onBack }) {
+export default function StaffLogin({ onLoginSuccess, onSwitchToRegister, onBack }) {
     const [identifier, setIdentifier] = useState('');
     const [password, setPassword] = useState('');
     const [showPassword, setShowPassword] = useState(false);
@@ -106,7 +106,23 @@ export default function StaffLogin({ onLoginSuccess, onBack }) {
                     </button>
                 </form>
 
-                <div className="stf-login-foot">
+                <div className="stf-login-foot" style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                    {onSwitchToRegister && (
+                        <button
+                            type="button"
+                            onClick={onSwitchToRegister}
+                            style={{
+                                background: 'none',
+                                border: 'none',
+                                color: '#2563eb',
+                                fontWeight: 600,
+                                cursor: 'pointer',
+                                fontSize: '0.9rem',
+                            }}
+                        >
+                            New Staff Member? Register Here
+                        </button>
+                    )}
                     <span>Protected by Spring Security • Session Encrypted</span>
                 </div>
             </div>

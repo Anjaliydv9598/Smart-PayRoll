@@ -1,10 +1,9 @@
 package com.school.management.security.controller;
 
-import com.school.management.security.dto.AuthUserResponse;
-import com.school.management.security.dto.ChangePasswordRequest;
-import com.school.management.security.dto.LoginRequest;
+import com.school.management.security.dto.*;
 import com.school.management.security.service.AuthService;
 import com.school.management.security.service.CustomUserDetails;
+import com.school.management.security.service.StaffRegistrationService;
 import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -18,12 +17,15 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.util.Map;
+
 @RestController
 @RequestMapping("/api/auth")
 @RequiredArgsConstructor
 public class AuthController {
 
     private final AuthService authService;
+    private final StaffRegistrationService staffRegistrationService;
 
     public record MessageResponse(String message) {}
 
@@ -32,6 +34,27 @@ public class AuthController {
             @Valid @RequestBody LoginRequest request,
             HttpServletRequest httpRequest) {
         return ResponseEntity.ok(authService.login(request, httpRequest));
+    }
+
+    @PostMapping("/register/send-otp")
+    public ResponseEntity<MessageResponse> sendRegistrationOtp(
+            @Valid @RequestBody StaffRegisterRequest request) {
+        staffRegistrationService.initiateRegistration(request);
+        return ResponseEntity.ok(new MessageResponse("OTP sent to your email. Valid for 5 minutes."));
+    }
+
+    @PostMapping("/register/resend-otp")
+    public ResponseEntity<MessageResponse> resendRegistrationOtp(
+            @RequestBody Map<String, String> payload) {
+        staffRegistrationService.resendOtp(payload.get("email"));
+        return ResponseEntity.ok(new MessageResponse("A new OTP has been sent to your email."));
+    }
+
+    @PostMapping("/register/verify-otp")
+    public ResponseEntity<AuthUserResponse> verifyRegistrationOtp(
+            @Valid @RequestBody VerifyOtpRequest request,
+            HttpServletRequest httpRequest) {
+        return ResponseEntity.ok(staffRegistrationService.verifyOtpAndLogin(request, httpRequest));
     }
 
     @GetMapping("/me")

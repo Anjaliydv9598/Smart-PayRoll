@@ -92,7 +92,7 @@ public class AuthService {
     private AuthUserResponse mapToResponse(StaffAccount account) {
         return AuthUserResponse.builder()
                 .accountId(account.getId())
-                .employeeId(account.getEmployee().getId())
+                .employeeId(account.getEmployee().getEmpId())
                 .staffId(account.getLoginStaffId())
                 .name(account.getEmployee().getName())
                 .email(account.getEmail())

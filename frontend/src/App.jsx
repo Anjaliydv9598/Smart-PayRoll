@@ -5,6 +5,8 @@ import AdminDashboard from "./admin/AdminDashboard";
 import StudentLogin from "./components/StudentLogin";
 import StudentDashboard from "./components/StudentDashboard";
 import StaffLogin from "./staff/StaffLogin";
+import StaffRegister from "./staff/StaffRegister";
+import StaffVerifyOtp from "./staff/StaffVerifyOtp";
 import StaffPortal from "./staff/StaffPortal";
 import { staffApi } from "./services/staffApi";
 
@@ -13,6 +15,10 @@ function App() {
         if (window.location.pathname.startsWith("/staff")) return "staff";
         return null;
     });
+
+    // 'register' | 'verify-otp' | 'login'
+    const [staffAuthStep, setStaffAuthStep] = useState("register");
+    const [pendingEmail, setPendingEmail] = useState("");
 
     const [studentUser, setStudentUser] = useState(null);
 
@@ -42,12 +48,44 @@ function App() {
     // Staff Portal Flow
     if (selectedRole === "staff") {
         if (!staffUser) {
+            if (staffAuthStep === "verify-otp") {
+                return (
+                    <StaffVerifyOtp
+                        email={pendingEmail}
+                        onVerified={(user) => {
+                            setStaffUser(user);
+                            setStaffAuthStep("register");
+                        }}
+                        onBackToRegister={() => setStaffAuthStep("register")}
+                    />
+                );
+            }
+
+            if (staffAuthStep === "login") {
+                return (
+                    <StaffLogin
+                        onLoginSuccess={(user) => setStaffUser(user)}
+                        onSwitchToRegister={() => setStaffAuthStep("register")}
+                        onBack={() => {
+                            window.history.pushState({}, "", "/");
+                            setSelectedRole(null);
+                            setStaffAuthStep("register");
+                        }}
+                    />
+                );
+            }
+
             return (
-                <StaffLogin
-                    onLoginSuccess={(user) => setStaffUser(user)}
+                <StaffRegister
+                    onOtpSent={(registeredEmail) => {
+                        setPendingEmail(registeredEmail);
+                        setStaffAuthStep("verify-otp");
+                    }}
+                    onSwitchToLogin={() => setStaffAuthStep("login")}
                     onBack={() => {
                         window.history.pushState({}, "", "/");
                         setSelectedRole(null);
+                        setStaffAuthStep("register");
                     }}
                 />
             );
@@ -57,6 +95,7 @@ function App() {
             <StaffPortal
                 onLogout={() => {
                     setStaffUser(null);
+                    setStaffAuthStep("register");
                     window.history.pushState({}, "", "/");
                     setSelectedRole(null);
                 }}
@@ -95,7 +134,10 @@ function App() {
         <RoleSelection
             onAdminClick={() => setSelectedRole("admin")}
             onStudentClick={() => setSelectedRole("student")}
-            onStaffClick={() => setSelectedRole("staff")}
+            onStaffClick={() => {
+                setStaffAuthStep("register");
+                setSelectedRole("staff");
+            }}
         />
     );
 }
