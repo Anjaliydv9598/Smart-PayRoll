@@ -7,3 +7,9 @@ frontend/dist/
 .vscode/
 .DS_Store
 uploads/
+
+target/
+frontend/node_modules/
+frontend/dist/
+uploads/
+.env

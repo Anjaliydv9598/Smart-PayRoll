@@ -1,9 +1,49 @@
-
-import React, { useState } from "react";
+import React, { useState, useEffect, useCallback } from "react";
+import { studentApi } from "../services/studentApi";
 import "./StudentDashboard.css";
 
-function StudentDashboard() {
+function StudentDashboard({ student, onLogout }) {
     const [activePage, setActivePage] = useState("Dashboard");
+    const [loading, setLoading] = useState(false);
+    const [bannerError, setBannerError] = useState("");
+    const [bannerSuccess, setBannerSuccess] = useState("");
+
+    // Live Backend State
+    const [dashboardData, setDashboardData] = useState(null);
+    const [profileData, setProfileData] = useState(null);
+    const [attendanceData, setAttendanceData] = useState(null);
+    const [selectedMonth, setSelectedMonth] = useState("");
+    const [feeData, setFeeData] = useState(null);
+    const [timetableData, setTimetableData] = useState(null);
+    const [examData, setExamData] = useState(null);
+    const [leaveData, setLeaveData] = useState(null);
+    const [notificationData, setNotificationData] = useState(null);
+    const [supportQueries, setSupportQueries] = useState([]);
+
+    // Forms State
+    const [editProfileMode, setEditProfileMode] = useState(false);
+    const [profileForm, setProfileForm] = useState({
+        contactNumber: "",
+        address: "",
+        parentContact: "",
+    });
+    const [passwordForm, setPasswordForm] = useState({
+        currentPassword: "",
+        newPassword: "",
+        confirmPassword: "",
+    });
+    const [leaveForm, setLeaveForm] = useState({
+        leaveType: "",
+        fromDate: "",
+        toDate: "",
+        reason: "",
+        parentContact: "",
+    });
+    const [supportForm, setSupportForm] = useState({
+        category: "",
+        contactNumber: "",
+        description: "",
+    });
 
     const menuItems = [
         { name: "Dashboard", icon: "🏠" },
@@ -17,9 +57,170 @@ function StudentDashboard() {
         { name: "Help & Support", icon: "🎧" },
     ];
 
+    const clearAlerts = () => {
+        setBannerError("");
+        setBannerSuccess("");
+    };
+
+    const loadTabData = useCallback(
+        async (tabName, monthOverride) => {
+            setLoading(true);
+            setBannerError("");
+            try {
+                if (tabName === "Dashboard") {
+                    const data = await studentApi.getDashboard();
+                    setDashboardData(data);
+                } else if (tabName === "My Profile") {
+                    const data = await studentApi.getMyProfile();
+                    setProfileData(data);
+                    setProfileForm({
+                        contactNumber: data.contactNumber || "",
+                        address: data.address || "",
+                        parentContact: data.parentContact || "",
+                    });
+                } else if (tabName === "Attendance") {
+                    const data = await studentApi.getAttendance(monthOverride ?? selectedMonth);
+                    setAttendanceData(data);
+                    if (!monthOverride && !selectedMonth && data.selectedMonth) {
+                        setSelectedMonth(data.selectedMonth);
+                    }
+                } else if (tabName === "Fee Management") {
+                    const data = await studentApi.getFees();
+                    setFeeData(data);
+                } else if (tabName === "Time Table") {
+                    const data = await studentApi.getTimetable();
+                    setTimetableData(data);
+                } else if (tabName === "Examination") {
+                    const data = await studentApi.getExaminations();
+                    setExamData(data);
+                } else if (tabName === "Leave Application") {
+                    const data = await studentApi.getLeaves();
+                    setLeaveData(data);
+                } else if (tabName === "Notifications") {
+                    const data = await studentApi.getNotifications();
+                    setNotificationData(data);
+                } else if (tabName === "Help & Support") {
+                    const data = await studentApi.getSupportQueries();
+                    setSupportQueries(Array.isArray(data) ? data : []);
+                }
+            } catch (err) {
+                setBannerError(err.message || "Failed to load data from server.");
+            } finally {
+                setLoading(false);
+            }
+        },
+        [selectedMonth]
+    );
+
+    useEffect(() => {
+        clearAlerts();
+        loadTabData(activePage);
+    }, [activePage, loadTabData]);
+
+    const handleLogout = async () => {
+        await studentApi.logout();
+        if (typeof onLogout === "function") {
+            onLogout();
+        } else {
+            window.location.reload();
+        }
+    };
+
+    const handleProfileSave = async (e) => {
+        e.preventDefault();
+        clearAlerts();
+        try {
+            const updated = await studentApi.updateMyProfile(profileForm);
+            setProfileData(updated);
+            setEditProfileMode(false);
+            setBannerSuccess("Personal contact details updated successfully.");
+        } catch (err) {
+            setBannerError(err.message || "Failed to update profile.");
+        }
+    };
+
+    const handlePasswordUpdate = async (e) => {
+        e.preventDefault();
+        clearAlerts();
+        try {
+            const res = await studentApi.changePassword(passwordForm);
+            setPasswordForm({ currentPassword: "", newPassword: "", confirmPassword: "" });
+            setBannerSuccess(res.message || "Password changed successfully.");
+        } catch (err) {
+            setBannerError(err.message || "Failed to change password.");
+        }
+    };
+
+    const handleLeaveSubmit = async (e) => {
+        e.preventDefault();
+        clearAlerts();
+        try {
+            await studentApi.applyLeave(leaveForm);
+            setLeaveForm({
+                leaveType: "",
+                fromDate: "",
+                toDate: "",
+                reason: "",
+                parentContact: profileData?.parentContact || "",
+            });
+            setBannerSuccess("Leave application submitted and saved!");
+            loadTabData("Leave Application");
+        } catch (err) {
+            setBannerError(err.message || "Failed to submit leave application.");
+        }
+    };
+
+    const handleSupportSubmit = async (e) => {
+        e.preventDefault();
+        clearAlerts();
+        try {
+            await studentApi.submitSupportQuery(supportForm);
+            setSupportForm({ category: "", contactNumber: "", description: "" });
+            setBannerSuccess("Your support query has been submitted and saved!");
+            loadTabData("Help & Support");
+        } catch (err) {
+            setBannerError(err.message || "Failed to submit support query.");
+        }
+    };
+
+    const handleMarkNotificationRead = async (id) => {
+        try {
+            await studentApi.markNotificationRead(id);
+            loadTabData("Notifications");
+        } catch (err) {
+            setBannerError(err.message);
+        }
+    };
+
+    const handleMarkAllRead = async () => {
+        try {
+            await studentApi.markAllNotificationsRead();
+            loadTabData("Notifications");
+        } catch (err) {
+            setBannerError(err.message);
+        }
+    };
+
+    const displayName =
+        dashboardData?.studentName || profileData?.fullName || student?.fullName || "Student";
+    const displayAdmission =
+        dashboardData?.admissionNumber ||
+        profileData?.admissionNumber ||
+        student?.admissionNumber ||
+        "RMS2026001";
+    const displayClass =
+        dashboardData?.studentClass || profileData?.studentClass || student?.studentClass || "10th";
+    const displaySection =
+        dashboardData?.section || profileData?.section || student?.section || "A";
+    const displaySession =
+        dashboardData?.academicSession ||
+        profileData?.academicSession ||
+        student?.academicSession ||
+        "2026-2027";
+    const avatarInitial = displayName.charAt(0).toUpperCase();
+
     return (
         <div className="student-dashboard">
-
             {/* Sidebar */}
             <aside className="student-sidebar">
                 <div className="student-brand">
@@ -48,10 +249,7 @@ function StudentDashboard() {
                 </nav>
 
                 <div className="student-sidebar-bottom">
-                    <div
-                        className="student-nav-item"
-                        onClick={() => window.location.reload()}
-                    >
+                    <div className="student-nav-item" onClick={handleLogout}>
                         <span>🚪</span> Logout
                     </div>
                 </div>
@@ -59,29 +257,70 @@ function StudentDashboard() {
 
             {/* Main Content */}
             <main className="student-main">
-
                 <header className="student-topbar">
                     <div>
                         <h2>{activePage}</h2>
-                        <p>Welcome back, Student</p>
+                        <p>Welcome back, {displayName}</p>
                     </div>
 
                     <div className="student-user">
-                        <span className="student-notification">🔔</span>
-                        <div className="student-avatar">S</div>
+                        <span
+                            className="student-notification"
+                            style={{ cursor: "pointer" }}
+                            onClick={() => setActivePage("Notifications")}
+                        >
+                            🔔
+                        </span>
+                        <div className="student-avatar">{avatarInitial}</div>
                         <div>
-                            <strong>Student</strong>
-                            <p>Student Portal</p>
+                            <strong>{displayName}</strong>
+                            <p>{displayAdmission}</p>
                         </div>
                     </div>
                 </header>
 
                 <section className="student-content">
+                    {bannerError && (
+                        <div
+                            style={{
+                                background: "#fee2e2",
+                                color: "#b91c1c",
+                                padding: "12px 16px",
+                                borderRadius: "10px",
+                                marginBottom: "16px",
+                                fontWeight: 500,
+                            }}
+                        >
+                            {bannerError}
+                        </div>
+                    )}
 
+                    {bannerSuccess && (
+                        <div
+                            style={{
+                                background: "#dcfce7",
+                                color: "#15803d",
+                                padding: "12px 16px",
+                                borderRadius: "10px",
+                                marginBottom: "16px",
+                                fontWeight: 500,
+                            }}
+                        >
+                            {bannerSuccess}
+                        </div>
+                    )}
+
+                    {loading && (
+                        <div style={{ padding: "12px 0", color: "#475569", fontWeight: 500 }}>
+                            Loading {activePage}...
+                        </div>
+                    )}
+
+                    {/* 1. DASHBOARD */}
                     {activePage === "Dashboard" && (
                         <>
                             <div className="student-welcome">
-                                <h1>Welcome back, Student! 👋</h1>
+                                <h1>Welcome back, {displayName}! 👋</h1>
                                 <p>Here's your academic overview.</p>
                             </div>
 
@@ -89,28 +328,28 @@ function StudentDashboard() {
                                 <div className="student-stat-card blue">
                                     <span>📚</span>
                                     <p>Total Subjects</p>
-                                    <h2>6</h2>
+                                    <h2>{dashboardData?.totalSubjects ?? 6}</h2>
                                     <small>Current academic session</small>
                                 </div>
 
                                 <div className="student-stat-card green">
                                     <span>📅</span>
                                     <p>Attendance</p>
-                                    <h2>92%</h2>
+                                    <h2>{dashboardData?.attendancePercentage ?? 0}%</h2>
                                     <small>Overall attendance</small>
                                 </div>
 
                                 <div className="student-stat-card yellow">
                                     <span>💰</span>
                                     <p>Fee Status</p>
-                                    <h2>Paid</h2>
+                                    <h2>{dashboardData?.feeStatus ?? "Paid"}</h2>
                                     <small>Current fee status</small>
                                 </div>
 
                                 <div className="student-stat-card red">
                                     <span>🏆</span>
                                     <p>Performance</p>
-                                    <h2>A+</h2>
+                                    <h2>{dashboardData?.performanceGrade ?? "A+"}</h2>
                                     <small>Academic performance</small>
                                 </div>
                             </div>
@@ -120,61 +359,59 @@ function StudentDashboard() {
                                     <h3>Student Information</h3>
                                     <div className="student-info-row">
                                         <span>Student Name</span>
-                                        <strong>Student Name</strong>
+                                        <strong>{displayName}</strong>
                                     </div>
                                     <div className="student-info-row">
                                         <span>Admission Number</span>
-                                        <strong>RMS2026001</strong>
+                                        <strong>{displayAdmission}</strong>
                                     </div>
                                     <div className="student-info-row">
                                         <span>Class</span>
-                                        <strong>10th</strong>
+                                        <strong>
+                                            {displayClass} - {displaySection}
+                                        </strong>
                                     </div>
                                     <div className="student-info-row">
                                         <span>Academic Session</span>
-                                        <strong>2026-2027</strong>
+                                        <strong>{displaySession}</strong>
                                     </div>
                                 </div>
 
                                 <div className="student-panel">
                                     <h3>Upcoming Activities</h3>
-                                    <div className="student-activity">
-                                        <span>📘</span>
-                                        <div>
-                                            <strong>Mathematics Test</strong>
-                                            <p>Upcoming examination</p>
-                                        </div>
-                                    </div>
-                                    <div className="student-activity">
-                                        <span>🎨</span>
-                                        <div>
-                                            <strong>School Activity</strong>
-                                            <p>School event</p>
-                                        </div>
-                                    </div>
-                                    <div className="student-activity">
-                                        <span>📢</span>
-                                        <div>
-                                            <strong>School Notice</strong>
-                                            <p>Check latest announcements</p>
-                                        </div>
-                                    </div>
+                                    {(dashboardData?.upcomingActivities || []).length === 0 ? (
+                                        <p style={{ color: "#64748b", marginTop: "10px" }}>
+                                            No upcoming activities scheduled.
+                                        </p>
+                                    ) : (
+                                        dashboardData.upcomingActivities.map((act, idx) => (
+                                            <div key={`${act.id}-${idx}`} className="student-activity">
+                                                <span>{act.category === "EXAM" ? "📘" : "📢"}</span>
+                                                <div>
+                                                    <strong>{act.title}</strong>
+                                                    <p>
+                                                        {act.subtitle} ({act.date})
+                                                    </p>
+                                                </div>
+                                            </div>
+                                        ))
+                                    )}
                                 </div>
                             </div>
                         </>
                     )}
 
+                    {/* 2. TIME TABLE */}
                     {activePage === "Time Table" && (
                         <div className="student-timetable-page">
-
                             <div className="timetable-heading">
                                 <div>
                                     <h1>Class Time Table</h1>
                                     <p>View your weekly class schedule and subjects.</p>
                                 </div>
                                 <span className="timetable-session">
-                📅 Session 2026-2027
-            </span>
+                                    📅 Session {timetableData?.academicSession || displaySession}
+                                </span>
                             </div>
 
                             <div className="timetable-info-grid">
@@ -182,7 +419,10 @@ function StudentDashboard() {
                                     <span>🎓</span>
                                     <div>
                                         <small>Class</small>
-                                        <h3>10th - A</h3>
+                                        <h3>
+                                            {timetableData?.studentClass || displayClass} -{" "}
+                                            {timetableData?.section || displaySection}
+                                        </h3>
                                     </div>
                                 </div>
 
@@ -190,7 +430,7 @@ function StudentDashboard() {
                                     <span>📚</span>
                                     <div>
                                         <small>Total Subjects</small>
-                                        <h3>6 Subjects</h3>
+                                        <h3>{timetableData?.totalSubjects ?? 6} Subjects</h3>
                                     </div>
                                 </div>
 
@@ -198,7 +438,7 @@ function StudentDashboard() {
                                     <span>⏰</span>
                                     <div>
                                         <small>School Timing</small>
-                                        <h3>8:00 AM - 2:00 PM</h3>
+                                        <h3>{timetableData?.schoolTiming || "8:00 AM - 2:00 PM"}</h3>
                                     </div>
                                 </div>
                             </div>
@@ -214,82 +454,27 @@ function StudentDashboard() {
                                         <thead>
                                         <tr>
                                             <th>Day</th>
-                                            <th>8:00 - 9:00</th>
-                                            <th>9:00 - 10:00</th>
-                                            <th>10:00 - 11:00</th>
-                                            <th>11:00 - 11:30</th>
-                                            <th>11:30 - 12:30</th>
-                                            <th>12:30 - 1:30</th>
-                                            <th>1:30 - 2:00</th>
+                                            {(timetableData?.timeSlots || []).map((slot) => (
+                                                <th key={slot}>{slot}</th>
+                                            ))}
                                         </tr>
                                         </thead>
-
                                         <tbody>
-                                        <tr>
-                                            <td>Monday</td>
-                                            <td>English</td>
-                                            <td>Mathematics</td>
-                                            <td>Science</td>
-                                            <td className="break-cell">Break</td>
-                                            <td>Hindi</td>
-                                            <td>Computer</td>
-                                            <td>Games</td>
-                                        </tr>
-
-                                        <tr>
-                                            <td>Tuesday</td>
-                                            <td>Mathematics</td>
-                                            <td>English</td>
-                                            <td>Social Science</td>
-                                            <td className="break-cell">Break</td>
-                                            <td>Science</td>
-                                            <td>Hindi</td>
-                                            <td>Library</td>
-                                        </tr>
-
-                                        <tr>
-                                            <td>Wednesday</td>
-                                            <td>Science</td>
-                                            <td>Mathematics</td>
-                                            <td>English</td>
-                                            <td className="break-cell">Break</td>
-                                            <td>Computer</td>
-                                            <td>Social Science</td>
-                                            <td>Games</td>
-                                        </tr>
-
-                                        <tr>
-                                            <td>Thursday</td>
-                                            <td>Hindi</td>
-                                            <td>Science</td>
-                                            <td>Mathematics</td>
-                                            <td className="break-cell">Break</td>
-                                            <td>English</td>
-                                            <td>Computer</td>
-                                            <td>Library</td>
-                                        </tr>
-
-                                        <tr>
-                                            <td>Friday</td>
-                                            <td>English</td>
-                                            <td>Social Science</td>
-                                            <td>Science</td>
-                                            <td className="break-cell">Break</td>
-                                            <td>Mathematics</td>
-                                            <td>Hindi</td>
-                                            <td>Games</td>
-                                        </tr>
-
-                                        <tr>
-                                            <td>Saturday</td>
-                                            <td>Mathematics</td>
-                                            <td>Science</td>
-                                            <td>Computer</td>
-                                            <td className="break-cell">Break</td>
-                                            <td>English</td>
-                                            <td>Activity</td>
-                                            <td>Library</td>
-                                        </tr>
+                                        {(timetableData?.schedule || []).map((dayRow) => (
+                                            <tr key={dayRow.day}>
+                                                <td>{dayRow.day}</td>
+                                                {dayRow.periods.map((period) => (
+                                                    <td
+                                                        key={period.id}
+                                                        className={
+                                                            period.isBreak ? "break-cell" : ""
+                                                        }
+                                                    >
+                                                        {period.subjectName}
+                                                    </td>
+                                                ))}
+                                            </tr>
+                                        ))}
                                         </tbody>
                                     </table>
                                 </div>
@@ -299,193 +484,240 @@ function StudentDashboard() {
                                 <span>💡</span>
                                 <div>
                                     <h3>Important Note</h3>
-                                    <p>Please arrive at school before 8:00 AM.
-                                        Timetable is subject to change as per school instructions.</p>
+                                    <p>
+                                        Please arrive at school before 8:00 AM. Timetable is
+                                        subject to change as per school instructions.
+                                    </p>
                                 </div>
                             </div>
-
                         </div>
                     )}
 
+                    {/* 3. EXAMINATION */}
                     {activePage === "Examination" && (
                         <div className="student-examination-page">
-
                             <div className="exam-heading">
-
-                                <span className="exam-session">📅 2026-2027</span>
+                                <div>
+                                    <h1>Examination & Results</h1>
+                                    <p>View upcoming exam schedules and published term results.</p>
+                                </div>
+                                <span className="exam-session">
+                                    📅 {examData?.academicSession || displaySession}
+                                </span>
                             </div>
 
-                            {/* Result Summary */}
-                            <div className="exam-stats-grid">
+                            {examData?.summary && (
+                                <div className="student-stat-grid" style={{ marginBottom: "20px" }}>
+                                    <div className="student-stat-card blue">
+                                        <span>📚</span>
+                                        <p>Exam Term</p>
+                                        <h2>{examData.summary.examTerm}</h2>
+                                        <small>{examData.summary.totalSubjects} Subjects</small>
+                                    </div>
+                                    <div className="student-stat-card green">
+                                        <span>📊</span>
+                                        <p>Marks Obtained</p>
+                                        <h2>
+                                            {examData.summary.totalMarksObtained} /{" "}
+                                            {examData.summary.totalMaxMarks}
+                                        </h2>
+                                        <small>{examData.summary.overallPercentage}%</small>
+                                    </div>
+                                    <div className="student-stat-card yellow">
+                                        <span>🏆</span>
+                                        <p>Overall Grade</p>
+                                        <h2>{examData.summary.overallGrade}</h2>
+                                        <small>{examData.summary.resultStatus}</small>
+                                    </div>
+                                </div>
+                            )}
 
-
-
-
-
-
-
-
-
-                            </div>
-
-                            {/* Upcoming Exams */}
                             <div className="exam-section-card">
-
                                 <div className="exam-section-heading">
                                     <h2>📅 Upcoming Examinations</h2>
                                     <span>Exam Schedule</span>
                                 </div>
 
                                 <div className="exam-upcoming-list">
-
-                                    <div className="exam-upcoming-item">
-                                        <div className="exam-date-box">
-                                            <strong>05</strong>
-                                            <span>DEC</span>
-                                        </div>
-                                        <div className="exam-subject-info">
-                                            <h3>Mathematics</h3>
-                                            <p>09:00 AM - 12:00 PM</p>
-                                        </div>
-                                        <span className="exam-upcoming-badge">Upcoming</span>
-                                    </div>
-
-                                    <div className="exam-upcoming-item">
-                                        <div className="exam-date-box">
-                                            <strong>08</strong>
-                                            <span>DEC</span>
-                                        </div>
-                                        <div className="exam-subject-info">
-                                            <h3>Science</h3>
-                                            <p>09:00 AM - 12:00 PM</p>
-                                        </div>
-                                        <span className="exam-upcoming-badge">Upcoming</span>
-                                    </div>
-
-                                    <div className="exam-upcoming-item">
-                                        <div className="exam-date-box">
-                                            <strong>10</strong>
-                                            <span>DEC</span>
-                                        </div>
-                                        <div className="exam-subject-info">
-                                            <h3>English</h3>
-                                            <p>09:00 AM - 12:00 PM</p>
-                                        </div>
-                                        <span className="exam-upcoming-badge">Upcoming</span>
-                                    </div>
-
+                                    {(examData?.upcomingExams || []).length === 0 ? (
+                                        <p style={{ color: "#64748b" }}>
+                                            No upcoming examinations scheduled.
+                                        </p>
+                                    ) : (
+                                        examData.upcomingExams.map((exam) => (
+                                            <div key={exam.id} className="exam-upcoming-item">
+                                                <div className="exam-date-box">
+                                                    <strong>{exam.dayOfMonth}</strong>
+                                                    <span>{exam.monthShort}</span>
+                                                </div>
+                                                <div className="exam-subject-info">
+                                                    <h3>{exam.subjectName}</h3>
+                                                    <p>
+                                                        {exam.timeSlot}
+                                                        {exam.roomNumber
+                                                            ? ` • ${exam.roomNumber}`
+                                                            : ""}
+                                                    </p>
+                                                </div>
+                                                <span className="exam-upcoming-badge">
+                                                    {exam.status}
+                                                </span>
+                                            </div>
+                                        ))
+                                    )}
                                 </div>
                             </div>
 
-                            {/* Subject Results */}
-
-
-                            {/* Performance */}
-
-
+                            {(examData?.subjectResults || []).length > 0 && (
+                                <div className="fee-table-card" style={{ marginTop: "20px" }}>
+                                    <h3>📋 Subject-Wise Results</h3>
+                                    <div className="fee-table-wrapper">
+                                        <table className="fee-table">
+                                            <thead>
+                                            <tr>
+                                                <th>Subject</th>
+                                                <th>Max Marks</th>
+                                                <th>Obtained</th>
+                                                <th>Percentage</th>
+                                                <th>Grade</th>
+                                                <th>Remarks</th>
+                                            </tr>
+                                            </thead>
+                                            <tbody>
+                                            {examData.subjectResults.map((res) => (
+                                                <tr key={res.id}>
+                                                    <td>{res.subjectName}</td>
+                                                    <td>{res.maxMarks}</td>
+                                                    <td>{res.marksObtained}</td>
+                                                    <td>{res.percentage}%</td>
+                                                    <td>
+                                                            <span className="fee-badge paid-badge">
+                                                                {res.grade}
+                                                            </span>
+                                                    </td>
+                                                    <td>{res.remarks || "--"}</td>
+                                                </tr>
+                                            ))}
+                                            </tbody>
+                                        </table>
+                                    </div>
+                                </div>
+                            )}
                         </div>
                     )}
 
+                    {/* 4. LEAVE APPLICATION */}
                     {activePage === "Leave Application" && (
                         <div className="student-leave-page">
-
                             <div className="leave-heading">
                                 <div>
                                     <h1>Leave Application</h1>
                                     <p>Apply for leave and track your application status.</p>
                                 </div>
-                                <span className="leave-session">📅 Session 2026-2027</span>
+                                <span className="leave-session">📅 Session {displaySession}</span>
                             </div>
 
-                            {/* Leave Summary */}
                             <div className="leave-stats-grid">
                                 <div className="leave-stat-card">
                                     <span>📝</span>
                                     <p>Total Applications</p>
-                                    <h2>05</h2>
+                                    <h2>{String(leaveData?.totalApplications ?? 0).padStart(2, "0")}</h2>
                                 </div>
-
                                 <div className="leave-stat-card">
                                     <span>✅</span>
                                     <p>Approved</p>
-                                    <h2>03</h2>
+                                    <h2>{String(leaveData?.approvedCount ?? 0).padStart(2, "0")}</h2>
                                 </div>
-
                                 <div className="leave-stat-card">
                                     <span>⏳</span>
                                     <p>Pending</p>
-                                    <h2>01</h2>
+                                    <h2>{String(leaveData?.pendingCount ?? 0).padStart(2, "0")}</h2>
                                 </div>
-
                                 <div className="leave-stat-card">
                                     <span>❌</span>
                                     <p>Rejected</p>
-                                    <h2>01</h2>
+                                    <h2>{String(leaveData?.rejectedCount ?? 0).padStart(2, "0")}</h2>
                                 </div>
                             </div>
 
-                            {/* Leave Form */}
                             <div className="leave-form-card">
                                 <div className="leave-form-heading">
                                     <h2>📝 Apply For Leave</h2>
                                     <p>Fill in the details below to submit your leave request.</p>
                                 </div>
 
-                                <form onSubmit={(e) => {
-                                    e.preventDefault();
-                                    alert("Leave application submitted successfully!");
-                                    e.target.reset();
-                                }}>
-
+                                <form onSubmit={handleLeaveSubmit}>
                                     <div className="leave-form-grid">
-
                                         <div className="leave-input-group">
                                             <label>Student Name</label>
-                                            <input
-                                                type="text"
-                                                defaultValue="Student Name"
-                                                required
-                                            />
+                                            <input type="text" value={displayName} readOnly />
                                         </div>
 
                                         <div className="leave-input-group">
                                             <label>Admission Number</label>
-                                            <input
-                                                type="text"
-                                                defaultValue="RMS2026001"
-                                                required
-                                            />
+                                            <input type="text" value={displayAdmission} readOnly />
                                         </div>
 
                                         <div className="leave-input-group">
                                             <label>Class</label>
                                             <input
                                                 type="text"
-                                                defaultValue="10th - A"
-                                                required
+                                                value={`${displayClass} - ${displaySection}`}
+                                                readOnly
                                             />
                                         </div>
 
                                         <div className="leave-input-group">
                                             <label>Leave Type</label>
-                                            <select required defaultValue="">
-                                                <option value="" disabled>Select Leave Type</option>
-                                                <option>Medical Leave</option>
-                                                <option>Personal Leave</option>
-                                                <option>Family Function</option>
-                                                <option>Emergency Leave</option>
-                                                <option>Other</option>
+                                            <select
+                                                required
+                                                value={leaveForm.leaveType}
+                                                onChange={(e) =>
+                                                    setLeaveForm({
+                                                        ...leaveForm,
+                                                        leaveType: e.target.value,
+                                                    })
+                                                }
+                                            >
+                                                <option value="" disabled>
+                                                    Select Leave Type
+                                                </option>
+                                                <option value="Medical Leave">Medical Leave</option>
+                                                <option value="Personal Leave">Personal Leave</option>
+                                                <option value="Family Function">Family Function</option>
+                                                <option value="Emergency Leave">Emergency Leave</option>
+                                                <option value="Other">Other</option>
                                             </select>
                                         </div>
 
                                         <div className="leave-input-group">
                                             <label>From Date</label>
-                                            <input type="date" required />
+                                            <input
+                                                type="date"
+                                                required
+                                                value={leaveForm.fromDate}
+                                                onChange={(e) =>
+                                                    setLeaveForm({
+                                                        ...leaveForm,
+                                                        fromDate: e.target.value,
+                                                    })
+                                                }
+                                            />
                                         </div>
 
                                         <div className="leave-input-group">
                                             <label>To Date</label>
-                                            <input type="date" required />
+                                            <input
+                                                type="date"
+                                                required
+                                                value={leaveForm.toDate}
+                                                onChange={(e) =>
+                                                    setLeaveForm({
+                                                        ...leaveForm,
+                                                        toDate: e.target.value,
+                                                    })
+                                                }
+                                            />
                                         </div>
 
                                         <div className="leave-input-group full-width">
@@ -494,6 +726,13 @@ function StudentDashboard() {
                                                 placeholder="Please explain the reason for your leave..."
                                                 rows="4"
                                                 required
+                                                value={leaveForm.reason}
+                                                onChange={(e) =>
+                                                    setLeaveForm({
+                                                        ...leaveForm,
+                                                        reason: e.target.value,
+                                                    })
+                                                }
                                             ></textarea>
                                         </div>
 
@@ -503,21 +742,24 @@ function StudentDashboard() {
                                                 type="tel"
                                                 placeholder="Enter parent contact number"
                                                 required
+                                                value={leaveForm.parentContact}
+                                                onChange={(e) =>
+                                                    setLeaveForm({
+                                                        ...leaveForm,
+                                                        parentContact: e.target.value,
+                                                    })
+                                                }
                                             />
                                         </div>
-
                                     </div>
 
                                     <button type="submit" className="leave-submit-btn">
                                         Submit Application →
                                     </button>
-
                                 </form>
                             </div>
 
-                            {/* Application History */}
                             <div className="leave-history-card">
-
                                 <div className="leave-history-heading">
                                     <h2>📋 Leave Application History</h2>
                                     <span>Recent Applications</span>
@@ -534,104 +776,111 @@ function StudentDashboard() {
                                             <th>Status</th>
                                         </tr>
                                         </thead>
-
                                         <tbody>
-                                        <tr>
-                                            <td>Medical Leave</td>
-                                            <td>10 Nov 2026</td>
-                                            <td>12 Nov 2026</td>
-                                            <td>Fever</td>
-                                            <td><span className="leave-approved">Approved</span></td>
-                                        </tr>
-
-                                        <tr>
-                                            <td>Personal Leave</td>
-                                            <td>15 Nov 2026</td>
-                                            <td>15 Nov 2026</td>
-                                            <td>Personal Work</td>
-                                            <td><span className="leave-pending">Pending</span></td>
-                                        </tr>
-
-                                        <tr>
-                                            <td>Family Function</td>
-                                            <td>20 Oct 2026</td>
-                                            <td>21 Oct 2026</td>
-                                            <td>Family Function</td>
-                                            <td><span className="leave-rejected">Rejected</span></td>
-                                        </tr>
+                                        {(leaveData?.applications || []).length === 0 ? (
+                                            <tr>
+                                                <td colSpan="5" style={{ textAlign: "center" }}>
+                                                    No leave applications submitted yet.
+                                                </td>
+                                            </tr>
+                                        ) : (
+                                            leaveData.applications.map((item) => {
+                                                const badgeClass =
+                                                    item.status === "Approved"
+                                                        ? "leave-approved"
+                                                        : item.status === "Rejected"
+                                                            ? "leave-rejected"
+                                                            : "leave-pending";
+                                                return (
+                                                    <tr key={item.id}>
+                                                        <td>{item.leaveType}</td>
+                                                        <td>{item.fromDate}</td>
+                                                        <td>{item.toDate}</td>
+                                                        <td>{item.reason}</td>
+                                                        <td>
+                                                                <span className={badgeClass}>
+                                                                    {item.status}
+                                                                </span>
+                                                        </td>
+                                                    </tr>
+                                                );
+                                            })
+                                        )}
                                         </tbody>
                                     </table>
                                 </div>
-
                             </div>
-
                         </div>
                     )}
 
-
-
-
+                    {/* 5. FEE MANAGEMENT */}
                     {activePage === "Fee Management" && (
                         <div className="student-fee-page">
-
                             <div className="fee-heading">
                                 <div>
                                     <h1>Fee Management</h1>
                                     <p>View your fee details and payment history.</p>
                                 </div>
-                                <span className="fee-session">Session 2026-2027</span>
+                                <span className="fee-session">
+                                    Session {feeData?.academicSession || displaySession}
+                                </span>
                             </div>
 
-                            {/* Fee Summary */}
                             <div className="fee-summary-grid">
-
                                 <div className="fee-summary-card total">
                                     <span>💰</span>
                                     <p>Total Fees</p>
-                                    <h2>₹85,000</h2>
+                                    <h2>₹{Number(feeData?.totalFees ?? 0).toLocaleString("en-IN")}</h2>
                                     <small>Annual fee amount</small>
                                 </div>
 
                                 <div className="fee-summary-card paid">
                                     <span>✅</span>
                                     <p>Paid Amount</p>
-                                    <h2>₹60,000</h2>
+                                    <h2>₹{Number(feeData?.paidAmount ?? 0).toLocaleString("en-IN")}</h2>
                                     <small>Successfully paid</small>
                                 </div>
 
                                 <div className="fee-summary-card pending">
                                     <span>⏳</span>
                                     <p>Pending Amount</p>
-                                    <h2>₹25,000</h2>
+                                    <h2>
+                                        ₹{Number(feeData?.pendingAmount ?? 0).toLocaleString("en-IN")}
+                                    </h2>
                                     <small>Remaining fees</small>
                                 </div>
 
                                 <div className="fee-summary-card status">
                                     <span>📋</span>
                                     <p>Payment Status</p>
-                                    <h2>Partial</h2>
-                                    <small>Fees partially paid</small>
+                                    <h2>{feeData?.paymentStatus || "Paid"}</h2>
+                                    <small>Current session status</small>
                                 </div>
-
                             </div>
 
-                            {/* Fee Progress */}
                             <div className="fee-progress-card">
                                 <h3>Fee Payment Progress</h3>
 
                                 <div className="fee-progress-info">
-                                    <span>Paid: ₹60,000</span>
-                                    <strong>70.6%</strong>
+                                    <span>
+                                        Paid: ₹{Number(feeData?.paidAmount ?? 0).toLocaleString("en-IN")}
+                                    </span>
+                                    <strong>{feeData?.paidPercentage ?? 0}%</strong>
                                 </div>
 
                                 <div className="fee-progress-bar">
-                                    <div className="fee-progress-fill"></div>
+                                    <div
+                                        className="fee-progress-fill"
+                                        style={{ width: `${feeData?.paidPercentage ?? 0}%` }}
+                                    ></div>
                                 </div>
 
-                                <p>You have paid 70.6% of your annual fees.</p>
+                                <p>
+                                    You have paid {feeData?.paidPercentage ?? 0}% of your annual
+                                    fees.
+                                </p>
                             </div>
 
-                            {/* Fee Details */}
                             <div className="fee-table-card">
                                 <h3>Fee Details</h3>
 
@@ -646,190 +895,303 @@ function StudentDashboard() {
                                             <th>Status</th>
                                         </tr>
                                         </thead>
-
                                         <tbody>
-                                        <tr>
-                                            <td>Tuition Fees</td>
-                                            <td>₹50,000</td>
-                                            <td>₹40,000</td>
-                                            <td>₹10,000</td>
-                                            <td><span className="fee-badge partial">Partial</span></td>
-                                        </tr>
-
-                                        <tr>
-                                            <td>Transport Fees</td>
-                                            <td>₹15,000</td>
-                                            <td>₹10,000</td>
-                                            <td>₹5,000</td>
-                                            <td><span className="fee-badge partial">Partial</span></td>
-                                        </tr>
-
-                                        <tr>
-                                            <td>Annual Charges</td>
-                                            <td>₹10,000</td>
-                                            <td>₹10,000</td>
-                                            <td>₹0</td>
-                                            <td><span className="fee-badge paid-badge">Paid</span></td>
-                                        </tr>
-
-                                        <tr>
-                                            <td>Examination Fees</td>
-                                            <td>₹10,000</td>
-                                            <td>₹0</td>
-                                            <td>₹10,000</td>
-                                            <td><span className="fee-badge unpaid">Unpaid</span></td>
-                                        </tr>
+                                        {(feeData?.feeDetails || []).map((row) => {
+                                            const cls =
+                                                row.status === "Paid"
+                                                    ? "fee-badge paid-badge"
+                                                    : row.status === "Partial"
+                                                        ? "fee-badge partial"
+                                                        : "fee-badge unpaid";
+                                            return (
+                                                <tr key={row.id}>
+                                                    <td>{row.feeType}</td>
+                                                    <td>
+                                                        ₹
+                                                        {Number(row.totalAmount).toLocaleString(
+                                                            "en-IN"
+                                                        )}
+                                                    </td>
+                                                    <td>
+                                                        ₹
+                                                        {Number(row.paidAmount).toLocaleString(
+                                                            "en-IN"
+                                                        )}
+                                                    </td>
+                                                    <td>
+                                                        ₹
+                                                        {Number(
+                                                            row.pendingAmount
+                                                        ).toLocaleString("en-IN")}
+                                                    </td>
+                                                    <td>
+                                                        <span className={cls}>{row.status}</span>
+                                                    </td>
+                                                </tr>
+                                            );
+                                        })}
                                         </tbody>
                                     </table>
                                 </div>
                             </div>
 
-                            {/* Payment History */}
                             <div className="fee-history-card">
                                 <h3>Recent Payment History</h3>
 
-                                <div className="fee-history-row">
-                                    <div>
-                                        <strong>Tuition Fees</strong>
-                                        <p>15 November 2026</p>
-                                    </div>
-                                    <strong>₹20,000</strong>
-                                    <span className="fee-badge paid-badge">Success</span>
-                                </div>
-
-                                <div className="fee-history-row">
-                                    <div>
-                                        <strong>Transport Fees</strong>
-                                        <p>10 September 2026</p>
-                                    </div>
-                                    <strong>₹10,000</strong>
-                                    <span className="fee-badge paid-badge">Success</span>
-                                </div>
-
-                                <div className="fee-history-row">
-                                    <div>
-                                        <strong>Tuition Fees</strong>
-                                        <p>05 July 2026</p>
-                                    </div>
-                                    <strong>₹30,000</strong>
-                                    <span className="fee-badge paid-badge">Success</span>
-                                </div>
+                                {(feeData?.paymentHistory || []).length === 0 ? (
+                                    <p style={{ color: "#64748b" }}>No payment records found.</p>
+                                ) : (
+                                    feeData.paymentHistory.map((pay) => (
+                                        <div key={pay.id} className="fee-history-row">
+                                            <div>
+                                                <strong>{pay.feeType}</strong>
+                                                <p>
+                                                    {pay.paymentDate} • {pay.paymentMode}
+                                                </p>
+                                            </div>
+                                            <strong>
+                                                ₹{Number(pay.amountPaid).toLocaleString("en-IN")}
+                                            </strong>
+                                            <span className="fee-badge paid-badge">{pay.status}</span>
+                                        </div>
+                                    ))
+                                )}
                             </div>
-
                         </div>
                     )}
 
-
-
-
-                    {activePage === "My Profile" && (
+                    {/* 6. MY PROFILE + EDIT CONTACT & CHANGE PASSWORD */}
+                    {activePage === "My Profile" && profileData && (
                         <div className="student-profile-page">
-
                             <div className="profile-heading">
                                 <div>
                                     <h1>My Profile</h1>
                                     <p>View your personal and academic information.</p>
                                 </div>
-                                <span className="profile-status">Active Student</span>
+                                <span className="profile-status">
+                                    {profileData.status} Student
+                                </span>
                             </div>
 
                             <div className="profile-main-card">
-
                                 <div className="profile-user-section">
                                     <div className="profile-photo">👨‍🎓</div>
-                                    <h2>Student Name</h2>
-                                    <p>Admission No: RMS2026001</p>
-                                    <span>Class 10th - Section A</span>
+                                    <h2>{profileData.fullName}</h2>
+                                    <p>Admission No: {profileData.admissionNumber}</p>
+                                    <span>
+                                        Class {profileData.studentClass} - Section{" "}
+                                        {profileData.section}
+                                    </span>
                                 </div>
 
                                 <div className="profile-details">
-                                    <h3>Personal Information</h3>
-
-                                    <div className="profile-details-grid">
-                                        <div>
-                                            <label>Full Name</label>
-                                            <strong>Student Name</strong>
-                                        </div>
-                                        <div>
-                                            <label>Admission Number</label>
-                                            <strong>RMS2026001</strong>
-                                        </div>
-                                        <div>
-                                            <label>Date of Birth</label>
-                                            <strong>01 January 2010</strong>
-                                        </div>
-                                        <div>
-                                            <label>Gender</label>
-                                            <strong>Male</strong>
-                                        </div>
-                                        <div>
-                                            <label>Blood Group</label>
-                                            <strong>O+</strong>
-                                        </div>
-                                        <div>
-                                            <label>Contact Number</label>
-                                            <strong>+91 9876543210</strong>
-                                        </div>
-                                        <div>
-                                            <label>Email Address</label>
-                                            <strong>student@gmail.com</strong>
-                                        </div>
-                                        <div>
-                                            <label>Address</label>
-                                            <strong>Haryana, India</strong>
-                                        </div>
+                                    <div
+                                        style={{
+                                            display: "flex",
+                                            justifyContent: "space-between",
+                                            alignItems: "center",
+                                        }}
+                                    >
+                                        <h3>Personal Information</h3>
+                                        <button
+                                            type="button"
+                                            className="leave-submit-btn"
+                                            style={{ padding: "8px 14px", fontSize: "13px" }}
+                                            onClick={() => setEditProfileMode(!editProfileMode)}
+                                        >
+                                            {editProfileMode ? "Cancel Edit" : "Edit Contact Info"}
+                                        </button>
                                     </div>
 
-                                    <h3 className="profile-section-heading">
-                                        Parent Information
-                                    </h3>
+                                    {!editProfileMode ? (
+                                        <div className="profile-details-grid">
+                                            <div>
+                                                <label>Full Name</label>
+                                                <strong>{profileData.fullName}</strong>
+                                            </div>
+                                            <div>
+                                                <label>Admission Number</label>
+                                                <strong>{profileData.admissionNumber}</strong>
+                                            </div>
+                                            <div>
+                                                <label>Date of Birth</label>
+                                                <strong>{profileData.dateOfBirth || "--"}</strong>
+                                            </div>
+                                            <div>
+                                                <label>Gender</label>
+                                                <strong>{profileData.gender || "--"}</strong>
+                                            </div>
+                                            <div>
+                                                <label>Blood Group</label>
+                                                <strong>{profileData.bloodGroup || "--"}</strong>
+                                            </div>
+                                            <div>
+                                                <label>Contact Number</label>
+                                                <strong>{profileData.contactNumber || "--"}</strong>
+                                            </div>
+                                            <div>
+                                                <label>Email Address</label>
+                                                <strong>{profileData.email}</strong>
+                                            </div>
+                                            <div>
+                                                <label>Address</label>
+                                                <strong>{profileData.address || "--"}</strong>
+                                            </div>
+                                        </div>
+                                    ) : (
+                                        <form
+                                            onSubmit={handleProfileSave}
+                                            className="leave-form-grid"
+                                            style={{ marginTop: "12px" }}
+                                        >
+                                            <div className="leave-input-group">
+                                                <label>Contact Number</label>
+                                                <input
+                                                    type="tel"
+                                                    value={profileForm.contactNumber}
+                                                    onChange={(e) =>
+                                                        setProfileForm({
+                                                            ...profileForm,
+                                                            contactNumber: e.target.value,
+                                                        })
+                                                    }
+                                                />
+                                            </div>
+                                            <div className="leave-input-group">
+                                                <label>Parent Contact</label>
+                                                <input
+                                                    type="tel"
+                                                    value={profileForm.parentContact}
+                                                    onChange={(e) =>
+                                                        setProfileForm({
+                                                            ...profileForm,
+                                                            parentContact: e.target.value,
+                                                        })
+                                                    }
+                                                />
+                                            </div>
+                                            <div className="leave-input-group full-width">
+                                                <label>Address</label>
+                                                <input
+                                                    type="text"
+                                                    value={profileForm.address}
+                                                    onChange={(e) =>
+                                                        setProfileForm({
+                                                            ...profileForm,
+                                                            address: e.target.value,
+                                                        })
+                                                    }
+                                                />
+                                            </div>
+                                            <button type="submit" className="leave-submit-btn">
+                                                Save Changes →
+                                            </button>
+                                        </form>
+                                    )}
 
+                                    <h3 className="profile-section-heading">Parent Information</h3>
                                     <div className="profile-details-grid">
                                         <div>
                                             <label>Father's Name</label>
-                                            <strong>Father Name</strong>
+                                            <strong>{profileData.fatherName || "--"}</strong>
                                         </div>
                                         <div>
                                             <label>Mother's Name</label>
-                                            <strong>Mother Name</strong>
+                                            <strong>{profileData.motherName || "--"}</strong>
                                         </div>
                                         <div>
                                             <label>Parent Contact</label>
-                                            <strong>+91 9876543210</strong>
+                                            <strong>{profileData.parentContact || "--"}</strong>
                                         </div>
                                     </div>
 
                                     <h3 className="profile-section-heading">
                                         Academic Information
                                     </h3>
-
                                     <div className="profile-details-grid">
                                         <div>
                                             <label>Class</label>
-                                            <strong>10th</strong>
+                                            <strong>{profileData.studentClass}</strong>
                                         </div>
                                         <div>
                                             <label>Section</label>
-                                            <strong>A</strong>
+                                            <strong>{profileData.section}</strong>
                                         </div>
                                         <div>
                                             <label>Roll Number</label>
-                                            <strong>25</strong>
+                                            <strong>{profileData.rollNumber || "--"}</strong>
                                         </div>
                                         <div>
                                             <label>Academic Session</label>
-                                            <strong>2026-2027</strong>
+                                            <strong>{profileData.academicSession}</strong>
                                         </div>
                                     </div>
 
+                                    <h3 className="profile-section-heading">Change Password</h3>
+                                    <form
+                                        onSubmit={handlePasswordUpdate}
+                                        className="leave-form-grid"
+                                        style={{ marginTop: "12px" }}
+                                    >
+                                        <div className="leave-input-group">
+                                            <label>Current Password</label>
+                                            <input
+                                                type="password"
+                                                required
+                                                value={passwordForm.currentPassword}
+                                                onChange={(e) =>
+                                                    setPasswordForm({
+                                                        ...passwordForm,
+                                                        currentPassword: e.target.value,
+                                                    })
+                                                }
+                                            />
+                                        </div>
+                                        <div className="leave-input-group">
+                                            <label>New Password</label>
+                                            <input
+                                                type="password"
+                                                required
+                                                value={passwordForm.newPassword}
+                                                onChange={(e) =>
+                                                    setPasswordForm({
+                                                        ...passwordForm,
+                                                        newPassword: e.target.value,
+                                                    })
+                                                }
+                                            />
+                                        </div>
+                                        <div className="leave-input-group">
+                                            <label>Confirm New Password</label>
+                                            <input
+                                                type="password"
+                                                required
+                                                value={passwordForm.confirmPassword}
+                                                onChange={(e) =>
+                                                    setPasswordForm({
+                                                        ...passwordForm,
+                                                        confirmPassword: e.target.value,
+                                                    })
+                                                }
+                                            />
+                                        </div>
+                                        <div
+                                            className="leave-input-group"
+                                            style={{ justifyContent: "flex-end" }}
+                                        >
+                                            <button type="submit" className="leave-submit-btn">
+                                                Update Password →
+                                            </button>
+                                        </div>
+                                    </form>
                                 </div>
                             </div>
                         </div>
                     )}
 
+                    {/* 7. HELP & SUPPORT */}
                     {activePage === "Help & Support" && (
                         <div className="student-help-page">
-
                             <div className="help-heading">
                                 <div>
                                     <h1>Help & Support</h1>
@@ -839,7 +1201,6 @@ function StudentDashboard() {
                             </div>
 
                             <div className="help-contact-grid">
-
                                 <div className="help-contact-card">
                                     <span>📞</span>
                                     <h3>Call Support</h3>
@@ -860,48 +1221,49 @@ function StudentDashboard() {
                                     <p>Meet our school administration.</p>
                                     <strong>RMS World School, Haryana</strong>
                                 </div>
-
                             </div>
 
                             <div className="help-form-card">
                                 <h2>Raise a Query</h2>
                                 <p>Fill out the form and our team will contact you.</p>
 
-                                <form onSubmit={(e) => {
-                                    e.preventDefault();
-                                    alert("Your query has been submitted successfully!");
-                                    e.target.reset();
-                                }}>
+                                <form onSubmit={handleSupportSubmit}>
                                     <div className="help-form-grid">
-
                                         <div>
                                             <label>Student Name</label>
-                                            <input
-                                                type="text"
-                                                placeholder="Enter your name"
-                                                required
-                                            />
+                                            <input type="text" value={displayName} readOnly />
                                         </div>
 
                                         <div>
                                             <label>Admission Number</label>
-                                            <input
-                                                type="text"
-                                                placeholder="RMS2026001"
-                                                required
-                                            />
+                                            <input type="text" value={displayAdmission} readOnly />
                                         </div>
 
                                         <div>
                                             <label>Query Category</label>
-                                            <select required defaultValue="">
-                                                <option value="" disabled>Select Category</option>
-                                                <option>Attendance Issue</option>
-                                                <option>Fee Related</option>
-                                                <option>Examination</option>
-                                                <option>Time Table</option>
-                                                <option>Technical Issue</option>
-                                                <option>Other</option>
+                                            <select
+                                                required
+                                                value={supportForm.category}
+                                                onChange={(e) =>
+                                                    setSupportForm({
+                                                        ...supportForm,
+                                                        category: e.target.value,
+                                                    })
+                                                }
+                                            >
+                                                <option value="" disabled>
+                                                    Select Category
+                                                </option>
+                                                <option value="Attendance Issue">
+                                                    Attendance Issue
+                                                </option>
+                                                <option value="Fee Related">Fee Related</option>
+                                                <option value="Examination">Examination</option>
+                                                <option value="Time Table">Time Table</option>
+                                                <option value="Technical Issue">
+                                                    Technical Issue
+                                                </option>
+                                                <option value="Other">Other</option>
                                             </select>
                                         </div>
 
@@ -911,9 +1273,15 @@ function StudentDashboard() {
                                                 type="tel"
                                                 placeholder="Enter mobile number"
                                                 required
+                                                value={supportForm.contactNumber}
+                                                onChange={(e) =>
+                                                    setSupportForm({
+                                                        ...supportForm,
+                                                        contactNumber: e.target.value,
+                                                    })
+                                                }
                                             />
                                         </div>
-
                                     </div>
 
                                     <div className="help-message">
@@ -922,6 +1290,13 @@ function StudentDashboard() {
                                             placeholder="Write your query here..."
                                             rows="5"
                                             required
+                                            value={supportForm.description}
+                                            onChange={(e) =>
+                                                setSupportForm({
+                                                    ...supportForm,
+                                                    description: e.target.value,
+                                                })
+                                            }
                                         />
                                     </div>
 
@@ -931,97 +1306,154 @@ function StudentDashboard() {
                                 </form>
                             </div>
 
+                            {supportQueries.length > 0 && (
+                                <div className="leave-history-card" style={{ marginTop: "20px" }}>
+                                    <div className="leave-history-heading">
+                                        <h2>🎫 My Support Queries</h2>
+                                        <span>{supportQueries.length} Submitted</span>
+                                    </div>
+                                    <div className="leave-table-wrapper">
+                                        <table className="leave-table">
+                                            <thead>
+                                            <tr>
+                                                <th>Category</th>
+                                                <th>Description</th>
+                                                <th>Date</th>
+                                                <th>Admin Reply</th>
+                                                <th>Status</th>
+                                            </tr>
+                                            </thead>
+                                            <tbody>
+                                            {supportQueries.map((q) => (
+                                                <tr key={q.id}>
+                                                    <td>{q.category}</td>
+                                                    <td>{q.description}</td>
+                                                    <td>{q.createdDate}</td>
+                                                    <td>{q.adminReply || "Awaiting response"}</td>
+                                                    <td>
+                                                            <span
+                                                                className={
+                                                                    q.status === "Resolved"
+                                                                        ? "leave-approved"
+                                                                        : "leave-pending"
+                                                                }
+                                                            >
+                                                                {q.status}
+                                                            </span>
+                                                    </td>
+                                                </tr>
+                                            ))}
+                                            </tbody>
+                                        </table>
+                                    </div>
+                                </div>
+                            )}
+
                             <div className="help-faq-card">
                                 <h2>Frequently Asked Questions</h2>
 
                                 <details>
                                     <summary>How can I check my attendance?</summary>
-                                    <p>Open the Attendance section from your student dashboard.</p>
+                                    <p>
+                                        Open the Attendance section from your student dashboard.
+                                    </p>
                                 </details>
 
                                 <details>
                                     <summary>How can I check pending fees?</summary>
-                                    <p>Visit Fee Management to view your fee details and payment history.</p>
+                                    <p>
+                                        Visit Fee Management to view your fee details and payment
+                                        history.
+                                    </p>
                                 </details>
 
                                 <details>
                                     <summary>How can I download my examination details?</summary>
-                                    <p>Visit the Examination section for your academic information.</p>
+                                    <p>
+                                        Visit the Examination section for your academic information.
+                                    </p>
                                 </details>
 
                                 <details>
                                     <summary>How can I contact school administration?</summary>
-                                    <p>You can contact the school using the contact details above.</p>
+                                    <p>
+                                        You can contact the school using the contact details above.
+                                    </p>
                                 </details>
                             </div>
-
                         </div>
                     )}
 
-
+                    {/* 8. ATTENDANCE */}
                     {activePage === "Attendance" && (
                         <div className="attendance-page">
-
                             <div className="attendance-heading">
                                 <div>
                                     <h1>My Attendance</h1>
                                     <p>Track your monthly attendance record.</p>
                                 </div>
 
-                                <select>
-                                    <option>November 2026</option>
-                                    <option>October 2026</option>
-                                    <option>September 2026</option>
+                                <select
+                                    value={attendanceData?.selectedMonth || selectedMonth}
+                                    onChange={(e) => {
+                                        setSelectedMonth(e.target.value);
+                                        loadTabData("Attendance", e.target.value);
+                                    }}
+                                >
+                                    {(attendanceData?.availableMonths || []).map((m) => (
+                                        <option key={m} value={m}>
+                                            {m}
+                                        </option>
+                                    ))}
                                 </select>
                             </div>
 
                             <div className="attendance-stats">
-
                                 <div className="attendance-stat-card">
                                     <span>📅</span>
                                     <p>Total Working Days</p>
-                                    <h2>24</h2>
+                                    <h2>{String(attendanceData?.totalWorkingDays ?? 0).padStart(2, "0")}</h2>
                                 </div>
 
                                 <div className="attendance-stat-card present">
                                     <span>✅</span>
                                     <p>Present</p>
-                                    <h2>22</h2>
+                                    <h2>{String(attendanceData?.presentDays ?? 0).padStart(2, "0")}</h2>
                                 </div>
 
                                 <div className="attendance-stat-card absent">
                                     <span>❌</span>
                                     <p>Absent</p>
-                                    <h2>01</h2>
+                                    <h2>{String(attendanceData?.absentDays ?? 0).padStart(2, "0")}</h2>
                                 </div>
 
                                 <div className="attendance-stat-card late">
                                     <span>⏰</span>
                                     <p>Late</p>
-                                    <h2>01</h2>
+                                    <h2>{String(attendanceData?.lateDays ?? 0).padStart(2, "0")}</h2>
                                 </div>
-
                             </div>
 
                             <div className="attendance-overview">
-
                                 <h3>Attendance Overview</h3>
 
                                 <div className="attendance-progress-info">
                                     <span>Overall Attendance</span>
-                                    <strong>92%</strong>
+                                    <strong>{attendanceData?.attendancePercentage ?? 0}%</strong>
                                 </div>
 
                                 <div className="attendance-progress">
-                                    <div style={{ width: "92%" }}></div>
+                                    <div
+                                        style={{
+                                            width: `${attendanceData?.attendancePercentage ?? 0}%`,
+                                        }}
+                                    ></div>
                                 </div>
 
                                 <p>Great! Keep maintaining your attendance.</p>
-
                             </div>
 
                             <div className="attendance-table-card">
-
                                 <h3>Daily Attendance Record</h3>
 
                                 <table className="attendance-table">
@@ -1034,204 +1466,127 @@ function StudentDashboard() {
                                         <th>Status</th>
                                     </tr>
                                     </thead>
-
                                     <tbody>
-                                    <tr>
-                                        <td>02 Nov 2026</td>
-                                        <td>Monday</td>
-                                        <td>08:00 AM</td>
-                                        <td>02:00 PM</td>
-                                        <td><span className="status-present">Present</span></td>
-                                    </tr>
-
-                                    <tr>
-                                        <td>03 Nov 2026</td>
-                                        <td>Tuesday</td>
-                                        <td>08:10 AM</td>
-                                        <td>02:00 PM</td>
-                                        <td><span className="status-late">Late</span></td>
-                                    </tr>
-
-                                    <tr>
-                                        <td>04 Nov 2026</td>
-                                        <td>Wednesday</td>
-                                        <td>--</td>
-                                        <td>--</td>
-                                        <td><span className="status-absent">Absent</span></td>
-                                    </tr>
-
-                                    <tr>
-                                        <td>05 Nov 2026</td>
-                                        <td>Thursday</td>
-                                        <td>08:00 AM</td>
-                                        <td>02:00 PM</td>
-                                        <td><span className="status-present">Present</span></td>
-                                    </tr>
-
-                                    <tr>
-                                        <td>06 Nov 2026</td>
-                                        <td>Friday</td>
-                                        <td>07:55 AM</td>
-                                        <td>02:00 PM</td>
-                                        <td><span className="status-present">Present</span></td>
-                                    </tr>
+                                    {(attendanceData?.records || []).length === 0 ? (
+                                        <tr>
+                                            <td colSpan="5" style={{ textAlign: "center" }}>
+                                                No attendance records for this month.
+                                            </td>
+                                        </tr>
+                                    ) : (
+                                        attendanceData.records.map((rec) => {
+                                            const cls =
+                                                rec.status === "Present"
+                                                    ? "status-present"
+                                                    : rec.status === "Late"
+                                                        ? "status-late"
+                                                        : "status-absent";
+                                            return (
+                                                <tr key={rec.id}>
+                                                    <td>{rec.formattedDate}</td>
+                                                    <td>{rec.day}</td>
+                                                    <td>{rec.checkIn}</td>
+                                                    <td>{rec.checkOut}</td>
+                                                    <td>
+                                                            <span className={cls}>
+                                                                {rec.status}
+                                                            </span>
+                                                    </td>
+                                                </tr>
+                                            );
+                                        })
+                                    )}
                                     </tbody>
                                 </table>
-
                             </div>
-
                         </div>
                     )}
 
+                    {/* 9. NOTIFICATIONS */}
                     {activePage === "Notifications" && (
                         <div className="student-notification-page">
-
                             <div className="notification-heading">
                                 <div>
                                     <h1>Notifications</h1>
                                     <p>Stay updated with the latest school announcements.</p>
                                 </div>
-                                <span className="notification-session">🔔 Student Updates</span>
+                                <button
+                                    type="button"
+                                    className="notification-session"
+                                    style={{ border: "none", cursor: "pointer" }}
+                                    onClick={handleMarkAllRead}
+                                >
+                                    ✅ Mark All Read
+                                </button>
                             </div>
 
-                            {/* Notification Summary */}
                             <div className="notification-stats-grid">
-
                                 <div className="notification-stat-card">
                                     <span>🔔</span>
                                     <p>Total Notifications</p>
-                                    <h2>08</h2>
+                                    <h2>
+                                        {String(notificationData?.totalNotifications ?? 0).padStart(
+                                            2,
+                                            "0"
+                                        )}
+                                    </h2>
                                 </div>
 
                                 <div className="notification-stat-card">
                                     <span>📩</span>
                                     <p>Unread Messages</p>
-                                    <h2>03</h2>
+                                    <h2>
+                                        {String(notificationData?.unreadCount ?? 0).padStart(2, "0")}
+                                    </h2>
                                 </div>
 
                                 <div className="notification-stat-card">
                                     <span>✅</span>
                                     <p>Read Messages</p>
-                                    <h2>05</h2>
+                                    <h2>
+                                        {String(notificationData?.readCount ?? 0).padStart(2, "0")}
+                                    </h2>
                                 </div>
-
                             </div>
 
-                            {/* Notification List */}
                             <div className="notification-list-card">
-
                                 <div className="notification-list-heading">
                                     <div>
                                         <h2>All Notifications</h2>
                                         <p>Recent updates from your school</p>
                                     </div>
-                                    <span className="notification-count">8 Updates</span>
+                                    <span className="notification-count">
+                                        {notificationData?.totalNotifications ?? 0} Updates
+                                    </span>
                                 </div>
 
-                                <div className="notification-item unread">
-                                    <div className="notification-icon blue-icon">📢</div>
-                                    <div className="notification-details">
-                                        <div className="notification-title-row">
-                                            <h3>School Announcement</h3>
-                                            <span className="notification-new">NEW</span>
+                                {(notificationData?.notifications || []).map((item) => (
+                                    <div
+                                        key={item.id}
+                                        className={`notification-item ${
+                                            !item.read ? "unread" : ""
+                                        }`}
+                                        style={{ cursor: !item.read ? "pointer" : "default" }}
+                                        onClick={() =>
+                                            !item.read && handleMarkNotificationRead(item.id)
+                                        }
+                                    >
+                                        <div className="notification-icon blue-icon">📢</div>
+                                        <div className="notification-details">
+                                            <div className="notification-title-row">
+                                                <h3>{item.title}</h3>
+                                                {!item.read && (
+                                                    <span className="notification-new">NEW</span>
+                                                )}
+                                            </div>
+                                            <p>{item.message}</p>
+                                            <small>📅 {item.date}</small>
                                         </div>
-                                        <p>School will remain closed on Sunday due to the weekly holiday.</p>
-                                        <small>📅 27 November 2026</small>
                                     </div>
-                                </div>
-
-                                <div className="notification-item unread">
-                                    <div className="notification-icon green-icon">💰</div>
-                                    <div className="notification-details">
-                                        <div className="notification-title-row">
-                                            <h3>Fee Payment Reminder</h3>
-                                            <span className="notification-new">NEW</span>
-                                        </div>
-                                        <p>Please clear your pending school fees before the due date.</p>
-                                        <small>📅 25 November 2026</small>
-                                    </div>
-                                </div>
-
-                                <div className="notification-item unread">
-                                    <div className="notification-icon orange-icon">📝</div>
-                                    <div className="notification-details">
-                                        <div className="notification-title-row">
-                                            <h3>Examination Notice</h3>
-                                            <span className="notification-new">NEW</span>
-                                        </div>
-                                        <p>Final examination schedule has been announced. Check the Examination section.</p>
-                                        <small>📅 24 November 2026</small>
-                                    </div>
-                                </div>
-
-                                <div className="notification-item">
-                                    <div className="notification-icon purple-icon">📅</div>
-                                    <div className="notification-details">
-                                        <h3>Attendance Update</h3>
-                                        <p>Your attendance record has been updated successfully.</p>
-                                        <small>📅 22 November 2026</small>
-                                    </div>
-                                </div>
-
-                                <div className="notification-item">
-                                    <div className="notification-icon green-icon">✅</div>
-                                    <div className="notification-details">
-                                        <h3>Leave Application Approved</h3>
-                                        <p>Your leave application has been approved by the school administration.</p>
-                                        <small>📅 20 November 2026</small>
-                                    </div>
-                                </div>
-
-                                <div className="notification-item">
-                                    <div className="notification-icon blue-icon">📚</div>
-                                    <div className="notification-details">
-                                        <h3>Time Table Updated</h3>
-                                        <p>Your class timetable has been updated. Please check the latest schedule.</p>
-                                        <small>📅 18 November 2026</small>
-                                    </div>
-                                </div>
-
-                                <div className="notification-item">
-                                    <div className="notification-icon orange-icon">🏆</div>
-                                    <div className="notification-details">
-                                        <h3>Result Published</h3>
-                                        <p>Your Term 1 examination results are now available.</p>
-                                        <small>📅 15 November 2026</small>
-                                    </div>
-                                </div>
-
-                                <div className="notification-item">
-                                    <div className="notification-icon purple-icon">🎉</div>
-                                    <div className="notification-details">
-                                        <h3>Annual Function</h3>
-                                        <p>Annual school function preparations have started. Stay tuned for updates.</p>
-                                        <small>📅 12 November 2026</small>
-                                    </div>
-                                </div>
-
+                                ))}
                             </div>
-
                         </div>
                     )}
-
-
-
-                    {activePage !== "Dashboard" &&
-                        activePage !== "My Profile" &&
-                        activePage !== "Attendance" &&
-                        activePage !== "Fee Management" &&
-                        activePage !== "Time Table" &&
-                        activePage !== "Examination" &&
-                        activePage !== "Leave Application" &&
-                        activePage !== "Help & Support" &&
-                        activePage !== "Notifications" &&(
-                            <div className="student-panel student-coming">
-                                <div>📖</div>
-                                <h2>{activePage}</h2>
-                                <p>This section is ready for development.</p>
-                            </div>
-                        )}
-
                 </section>
             </main>
         </div>

@@ -9,10 +9,13 @@ import StaffRegister from "./staff/StaffRegister";
 import StaffVerifyOtp from "./staff/StaffVerifyOtp";
 import StaffPortal from "./staff/StaffPortal";
 import { staffApi } from "./services/staffApi";
+import { studentApi } from "./services/studentApi";
 
 function App() {
     const [selectedRole, setSelectedRole] = useState(() => {
         if (window.location.pathname.startsWith("/staff")) return "staff";
+        if (window.location.pathname.startsWith("/student")) return "student";
+        if (sessionStorage.getItem("smart_payroll_student")) return "student";
         return null;
     });
 
@@ -20,7 +23,14 @@ function App() {
     const [staffAuthStep, setStaffAuthStep] = useState("register");
     const [pendingEmail, setPendingEmail] = useState("");
 
-    const [studentUser, setStudentUser] = useState(null);
+    const [studentUser, setStudentUser] = useState(() => {
+        try {
+            const saved = sessionStorage.getItem("smart_payroll_student");
+            return saved ? JSON.parse(saved) : null;
+        } catch {
+            return null;
+        }
+    });
 
     const [staffUser, setStaffUser] = useState(() => {
         try {
@@ -42,6 +52,21 @@ function App() {
             })
             .catch(() => {
                 setStaffUser(null);
+            });
+    }, [selectedRole]);
+
+    useEffect(() => {
+        if (selectedRole !== "student" || !studentUser) return;
+        studentApi
+            .getCurrentSession()
+            .then((user) => {
+                if (user?.authRole === "STUDENT") {
+                    setStudentUser(user);
+                    sessionStorage.setItem("smart_payroll_student", JSON.stringify(user));
+                }
+            })
+            .catch(() => {
+                setStudentUser(null);
             });
     }, [selectedRole]);
 
@@ -114,7 +139,10 @@ function App() {
             return (
                 <StudentLogin
                     onLoginSuccess={(student) => setStudentUser(student)}
-                    onBack={() => setSelectedRole(null)}
+                    onBack={() => {
+                        window.history.pushState({}, "", "/");
+                        setSelectedRole(null);
+                    }}
                 />
             );
         }
@@ -123,6 +151,7 @@ function App() {
                 student={studentUser}
                 onLogout={() => {
                     setStudentUser(null);
+                    window.history.pushState({}, "", "/");
                     setSelectedRole(null);
                 }}
             />
