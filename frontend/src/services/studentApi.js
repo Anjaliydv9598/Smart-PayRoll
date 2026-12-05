@@ -14,7 +14,7 @@ async function request(endpoint, options = {}) {
     });
 
     const rawText = await response.text();
-    let data = null;
+    let data;
     try {
         data = rawText ? JSON.parse(rawText) : null;
     } catch {
@@ -87,6 +87,15 @@ export const studentApi = {
             method: 'PUT',
             body: JSON.stringify(payload),
         }),
+
+    // 2B. Payment Gateway, QR Code & Official Receipts
+    getPaymentConfig: () => request('/api/student/payment-config'),
+    submitFeePayment: (payload) =>
+        request('/api/student/fees/pay', {
+            method: 'POST',
+            body: JSON.stringify(payload),
+        }),
+    getFeeReceipt: (paymentId) => request(`/api/student/fees/receipt/${paymentId}`),
 
     // 3. Academics, Attendance, Fees & Exams
     getAttendance: (month) => {

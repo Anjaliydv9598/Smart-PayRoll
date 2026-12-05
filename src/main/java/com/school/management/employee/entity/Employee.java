@@ -8,6 +8,7 @@ import lombok.Setter;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 
 @Getter
 @Setter
@@ -17,7 +18,7 @@ import java.time.LocalDate;
 @Table(name = "school_management_record")
 @Inheritance(strategy = InheritanceType.SINGLE_TABLE)
 @DiscriminatorColumn(name = "dtype")
-public  class Employee {
+public class Employee {
 
     @Id
     @Column(name = "emp_id", nullable = false, unique = true)
@@ -39,6 +40,27 @@ public  class Employee {
     @Column(name = "phone_no")
     private String phoneNo;
 
+    @Column(name = "address", length = 300)
+    private String address;
+
+    @Column(name = "city", length = 80)
+    private String city;
+
+    @Column(name = "state", length = 80)
+    private String state;
+
+    @Column(name = "pincode", length = 15)
+    private String pincode;
+
+    @Column(name = "reset_otp", length = 10)
+    private String resetOtp;
+
+    @Column(name = "reset_otp_expiry")
+    private LocalDateTime resetOtpExpiry;
+
+    @Column(name = "reset_otp_verified")
+    private Boolean resetOtpVerified = false;
+
     @Column(name = "father_name")
     private String fatherName;
 
@@ -48,7 +70,7 @@ public  class Employee {
     @Column(name = "husband_name")
     private String husbandName;
 
-    // Salary Components or Employment detaail
+    // Salary Components
     @Column(name = "basic")
     private BigDecimal basic;
 

@@ -24,13 +24,23 @@ export default function StaffRegister({ onOtpSent, onSwitchToLogin, onBack }) {
     const [showConfirm, setShowConfirm] = useState(false);
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState('');
+    const [canRetry, setCanRetry] = useState(false);
 
-    const handleSubmit = async (e) => {
-        e.preventDefault();
+    const submitRegistration = async () => {
         setError('');
+        setCanRetry(false);
 
-        if (!email.trim() || !phone.trim() || !password || !confirmPassword) {
-            setError('Please fill in all required fields.');
+        const cleanName = fullName.trim();
+        const cleanEmail = email.trim();
+        const cleanPhone = phone.trim();
+        const digitsOnly = cleanPhone.replace(/\D/g, '');
+
+        if (!cleanName || !cleanEmail || !cleanPhone || !password || !confirmPassword) {
+            setError('Please complete all required fields to continue.');
+            return;
+        }
+        if (digitsOnly.length < 10) {
+            setError('Please enter a valid 10-digit mobile number.');
             return;
         }
         if (password.length < 6) {
@@ -45,18 +55,24 @@ export default function StaffRegister({ onOtpSent, onSwitchToLogin, onBack }) {
         setLoading(true);
         try {
             await staffApi.sendRegistrationOtp({
-                fullName: fullName.trim(),
-                email: email.trim(),
-                phone: phone.trim(),
+                fullName: cleanName,
+                email: cleanEmail,
+                phone: cleanPhone,
                 password,
                 confirmPassword,
             });
-            onOtpSent(email.trim().toLowerCase());
+            onOtpSent(cleanEmail.toLowerCase());
         } catch (err) {
-            setError(err.message || 'Registration failed. Please try again.');
+            setCanRetry(Boolean(err.retryable));
+            setError(err.message || 'Unable to create your account right now. Please try again.');
         } finally {
             setLoading(false);
         }
+    };
+
+    const handleSubmit = async (e) => {
+        e.preventDefault();
+        await submitRegistration();
     };
 
     return (
@@ -78,9 +94,45 @@ export default function StaffRegister({ onOtpSent, onSwitchToLogin, onBack }) {
                 </div>
 
                 {error && (
-                    <div className="stf-login-error" role="alert">
-                        <AlertCircle size={17} />
-                        <span>{error}</span>
+                    <div
+                        className="stf-login-error"
+                        role="alert"
+                        style={
+                            canRetry
+                                ? {
+                                      background: '#fffbeb',
+                                      borderColor: '#fcd34d',
+                                      color: '#92400e',
+                                      flexDirection: 'column',
+                                      alignItems: 'flex-start',
+                                      gap: '8px',
+                                  }
+                                : undefined
+                        }
+                    >
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                            <AlertCircle size={17} style={{ flexShrink: 0 }} />
+                            <span>{error}</span>
+                        </div>
+                        {canRetry && (
+                            <button
+                                type="button"
+                                disabled={loading}
+                                onClick={submitRegistration}
+                                style={{
+                                    background: '#b45309',
+                                    color: '#ffffff',
+                                    border: 'none',
+                                    borderRadius: '6px',
+                                    padding: '5px 12px',
+                                    fontSize: '12px',
+                                    fontWeight: 600,
+                                    cursor: 'pointer',
+                                }}
+                            >
+                                {loading ? 'Retrying...' : 'Try Again'}
+                            </button>
+                        )}
                     </div>
                 )}
 

@@ -1,5 +1,8 @@
 import React, { useState, useEffect, useCallback } from "react";
 import { studentApi } from "../services/studentApi";
+import StudentPayFeeModal from "./StudentPayFeeModal";
+import StudentFeeReceiptModal from "./StudentFeeReceiptModal";
+import { PaymentBrandLogo } from "./PaymentBrandLogos";
 import "./StudentDashboard.css";
 
 function StudentDashboard({ student, onLogout }) {
@@ -19,6 +22,10 @@ function StudentDashboard({ student, onLogout }) {
     const [leaveData, setLeaveData] = useState(null);
     const [notificationData, setNotificationData] = useState(null);
     const [supportQueries, setSupportQueries] = useState([]);
+
+    // Payment & Receipt Modals State
+    const [showPayFeeModal, setShowPayFeeModal] = useState(false);
+    const [activeReceipt, setActiveReceipt] = useState(null);
 
     // Forms State
     const [editProfileMode, setEditProfileMode] = useState(false);
@@ -123,6 +130,16 @@ function StudentDashboard({ student, onLogout }) {
             onLogout();
         } else {
             window.location.reload();
+        }
+    };
+
+    const handleOpenReceipt = async (paymentId) => {
+        clearAlerts();
+        try {
+            const receipt = await studentApi.getFeeReceipt(paymentId);
+            setActiveReceipt(receipt);
+        } catch (err) {
+            setBannerError(err.message || "Unable to load receipt.");
         }
     };
 
@@ -339,11 +356,15 @@ function StudentDashboard({ student, onLogout }) {
                                     <small>Overall attendance</small>
                                 </div>
 
-                                <div className="student-stat-card yellow">
+                                <div
+                                    className="student-stat-card yellow"
+                                    style={{ cursor: "pointer" }}
+                                    onClick={() => setActivePage("Fee Management")}
+                                >
                                     <span>💰</span>
                                     <p>Fee Status</p>
                                     <h2>{dashboardData?.feeStatus ?? "Paid"}</h2>
-                                    <small>Current fee status</small>
+                                    <small>Click to pay or view receipts</small>
                                 </div>
 
                                 <div className="student-stat-card red">
@@ -813,17 +834,32 @@ function StudentDashboard({ student, onLogout }) {
                         </div>
                     )}
 
-                    {/* 5. FEE MANAGEMENT */}
+                    {/* 5. FEE MANAGEMENT + QR PAYMENT GATEWAY & OFFICIAL RECEIPTS */}
                     {activePage === "Fee Management" && (
                         <div className="student-fee-page">
                             <div className="fee-heading">
                                 <div>
                                     <h1>Fee Management</h1>
-                                    <p>View your fee details and payment history.</p>
+                                    <p>
+                                        Pay pending fees via QR / UPI / Bank & download official
+                                        receipts.
+                                    </p>
                                 </div>
-                                <span className="fee-session">
-                                    Session {feeData?.academicSession || displaySession}
-                                </span>
+                                <div style={{ display: "flex", gap: "10px", alignItems: "center" }}>
+                                    <span className="fee-session">
+                                        Session {feeData?.academicSession || displaySession}
+                                    </span>
+                                    {Number(feeData?.pendingAmount ?? 0) > 0 && (
+                                        <button
+                                            type="button"
+                                            className="leave-submit-btn"
+                                            style={{ margin: 0, background: "#16a34a" }}
+                                            onClick={() => setShowPayFeeModal(true)}
+                                        >
+                                            💳 Pay Fees Online
+                                        </button>
+                                    )}
+                                </div>
                             </div>
 
                             <div className="fee-summary-grid">
@@ -936,27 +972,95 @@ function StudentDashboard({ student, onLogout }) {
                             </div>
 
                             <div className="fee-history-card">
-                                <h3>Recent Payment History</h3>
+                                <h3>Payment History & Official Receipts</h3>
 
                                 {(feeData?.paymentHistory || []).length === 0 ? (
                                     <p style={{ color: "#64748b" }}>No payment records found.</p>
                                 ) : (
                                     feeData.paymentHistory.map((pay) => (
                                         <div key={pay.id} className="fee-history-row">
-                                            <div>
-                                                <strong>{pay.feeType}</strong>
-                                                <p>
-                                                    {pay.paymentDate} • {pay.paymentMode}
-                                                </p>
+                                            <div
+                                                style={{
+                                                    display: "flex",
+                                                    alignItems: "center",
+                                                    gap: "12px",
+                                                }}
+                                            >
+                                                <PaymentBrandLogo
+                                                    method={pay.paymentApp || pay.paymentMode}
+                                                    size={36}
+                                                />
+                                                <div>
+                                                    <strong>
+                                                        {pay.feeType} ({pay.receiptNumber})
+                                                    </strong>
+                                                    <p>
+                                                        {pay.paymentDate} •{" "}
+                                                        {pay.paymentApp || pay.paymentMode} • UTR:{" "}
+                                                        {pay.transactionReference}
+                                                    </p>
+                                                </div>
                                             </div>
-                                            <strong>
-                                                ₹{Number(pay.amountPaid).toLocaleString("en-IN")}
-                                            </strong>
-                                            <span className="fee-badge paid-badge">{pay.status}</span>
+                                            <div
+                                                style={{
+                                                    display: "flex",
+                                                    alignItems: "center",
+                                                    gap: "12px",
+                                                }}
+                                            >
+                                                <strong>
+                                                    ₹{Number(pay.amountPaid).toLocaleString("en-IN")}
+                                                </strong>
+                                                <span className="fee-badge paid-badge">
+                                                    {pay.status}
+                                                </span>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => handleOpenReceipt(pay.id)}
+                                                    style={{
+                                                        border: "1px solid #1d4ed8",
+                                                        background: "#eff6ff",
+                                                        color: "#1d4ed8",
+                                                        padding: "6px 12px",
+                                                        borderRadius: "8px",
+                                                        fontSize: "12px",
+                                                        fontWeight: 700,
+                                                        cursor: "pointer",
+                                                    }}
+                                                >
+                                                    🧾 Receipt
+                                                </button>
+                                            </div>
                                         </div>
                                     ))
                                 )}
                             </div>
+
+                            {showPayFeeModal && (
+                                <StudentPayFeeModal
+                                    feeData={feeData}
+                                    studentInfo={{
+                                        fullName: displayName,
+                                        admissionNumber: displayAdmission,
+                                    }}
+                                    onClose={() => setShowPayFeeModal(false)}
+                                    onPaymentSuccess={(receipt) => {
+                                        setShowPayFeeModal(false);
+                                        setActiveReceipt(receipt);
+                                        setBannerSuccess(
+                                            `Payment recorded! Official Receipt ${receipt.receiptNumber} generated.`
+                                        );
+                                        loadTabData("Fee Management");
+                                    }}
+                                />
+                            )}
+
+                            {activeReceipt && (
+                                <StudentFeeReceiptModal
+                                    receipt={activeReceipt}
+                                    onClose={() => setActiveReceipt(null)}
+                                />
+                            )}
                         </div>
                     )}
 

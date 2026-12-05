@@ -1,19 +1,72 @@
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || '';
 
+function mapFriendlyError(status, data, rawText) {
+    const serverMsg =
+        (data && (data.error || data.message)) ||
+        (rawText && !rawText.trim().startsWith('<') ? rawText.trim() : '');
+
+    if (status === 502 || status === 503 || status === 504) {
+        return {
+            message: 'Our server is still starting up or temporarily unavailable. Please wait 5 seconds and try again.',
+            retryable: true,
+            status,
+        };
+    }
+    if (status === 429) {
+        return {
+            message: serverMsg || 'Too many OTP requests. Please wait 60 seconds before trying again.',
+            retryable: false,
+            status,
+        };
+    }
+    if (status === 409) {
+        return {
+            message: serverMsg || 'An account with this email or phone number already exists. Please sign in instead.',
+            retryable: false,
+            status,
+        };
+    }
+    if (status === 400 || status === 401 || status === 403 || status === 404) {
+        return {
+            message: serverMsg || 'Please check your entered details and try again.',
+            retryable: false,
+            status,
+        };
+    }
+    if (status >= 500) {
+        return {
+            message: serverMsg || 'Something went wrong on the server while processing your request. Please try again.',
+            retryable: true,
+            status,
+        };
+    }
+    return {
+        message: serverMsg || 'Unable to complete your request right now. Please try again.',
+        retryable: true,
+        status,
+    };
+}
+
 async function request(endpoint, options = {}) {
     const isFormData = options.body instanceof FormData;
-
     const headers = {
         Accept: 'application/json',
         ...(!isFormData && options.body ? { 'Content-Type': 'application/json' } : {}),
         ...(options.headers || {}),
     };
 
-    const response = await fetch(`${API_BASE_URL}${endpoint}`, {
-        ...options,
-        credentials: 'include',
-        headers,
-    });
+    let response;
+    try {
+        response = await fetch(`${API_BASE_URL}${endpoint}`, {
+            ...options,
+            credentials: 'include',
+            headers,
+        });
+    } catch {
+        const netErr = new Error('Cannot connect to the server right now. Check your connection or wait a few seconds.');
+        netErr.retryable = true;
+        throw netErr;
+    }
 
     const rawText = await response.text();
     let data = null;
@@ -23,35 +76,20 @@ async function request(endpoint, options = {}) {
         data = null;
     }
 
-    if (response.status === 401) {
-        sessionStorage.removeItem('smart_payroll_staff');
-        throw new Error((data && (data.error || data.message)) || 'Invalid credentials or session expired.');
-    }
-
     if (!response.ok) {
-        const errMsg =
-            (data && (data.error || data.message)) ||
-            (rawText && !rawText.startsWith('<') ? rawText : `Server error (${response.status})`);
-        throw new Error(errMsg);
+        const mapped = mapFriendlyError(response.status, data, rawText);
+        const err = new Error(mapped.message);
+        err.retryable = mapped.retryable;
+        err.status = mapped.status;
+        throw err;
     }
 
     return data !== null ? data : rawText;
 }
 
 export const staffApi = {
-    // 1. Auth & Registration Endpoints (/api/auth)
-    login: async (identifier, password) => {
-        const user = await request('/api/auth/login', {
-            method: 'POST',
-            body: JSON.stringify({ identifier, password }),
-        });
-        if (user.authRole !== 'STAFF') {
-            await request('/api/auth/logout', { method: 'POST' });
-            throw new Error('Access denied: Only STAFF accounts can access the Staff Portal.');
-        }
-        sessionStorage.setItem('smart_payroll_staff', JSON.stringify(user));
-        return user;
-    },
+    // AuthController (/api/auth/*)
+    getCurrentSession: () => request('/api/auth/me'),
 
     sendRegistrationOtp: (payload) =>
         request('/api/auth/register/send-otp', {
@@ -65,16 +103,34 @@ export const staffApi = {
             body: JSON.stringify({ email }),
         }),
 
-    verifyRegistrationOtp: async (email, otp) => {
-        const user = await request('/api/auth/register/verify-otp', {
+    verifyRegistrationOtp: (emailOrPayload, otpArg) => {
+        const body =
+            typeof emailOrPayload === 'object' && emailOrPayload !== null
+                ? emailOrPayload
+                : { email: emailOrPayload, otp: otpArg };
+        return request('/api/auth/register/verify-otp', {
             method: 'POST',
-            body: JSON.stringify({ email, otp }),
+            body: JSON.stringify(body),
         });
-        sessionStorage.setItem('smart_payroll_staff', JSON.stringify(user));
-        return user;
     },
 
-    getCurrentSession: () => request('/api/auth/me'),
+    login: (credentials) => {
+        const id = credentials.identifier || credentials.email || credentials.empId || credentials.username || '';
+        return request('/api/auth/login', {
+            method: 'POST',
+            body: JSON.stringify({
+                ...credentials,
+                identifier: id,
+                email: id,
+                username: id,
+            }),
+        });
+    },
+
+    logout: () =>
+        request('/api/auth/logout', {
+            method: 'POST',
+        }),
 
     changePassword: (payload) =>
         request('/api/auth/change-password', {
@@ -82,50 +138,67 @@ export const staffApi = {
             body: JSON.stringify(payload),
         }),
 
-    logout: async () => {
-        try {
-            await request('/api/auth/logout', { method: 'POST' });
-        } finally {
-            sessionStorage.removeItem('smart_payroll_staff');
-        }
-    },
-
-    // 2. Staff Profile & Security (/api/staff)
-    getMyProfile: () => request('/api/staff/me'),
-
-    updatePersonalInfo: (phone) =>
-        request('/api/staff/me/profile', {
-            method: 'PUT',
-            body: JSON.stringify({ phone }),
+    // Forgot Password OTP via Email or Phone (StaffFeatureController)
+    forgotPassword: (identifier) =>
+        request('/api/staff/auth/forgot-password', {
+            method: 'POST',
+            body: JSON.stringify({ identifier }),
+        }),
+    verifyOtp: (identifier, otp) =>
+        request('/api/staff/auth/verify-otp', {
+            method: 'POST',
+            body: JSON.stringify({ identifier, otp }),
+        }),
+    resetPasswordWithOtp: (payload) =>
+        request('/api/staff/auth/reset-password', {
+            method: 'POST',
+            body: JSON.stringify(payload),
         }),
 
+    // StaffPortalController & StaffFeatureController (/api/staff/*)
+    getDashboard: () => request('/api/staff/me'),
+    getProfile: () => request('/api/staff/me'),
+    updateProfile: (payload) =>
+        request('/api/staff/me/profile', {
+            method: 'PUT',
+            body: JSON.stringify(payload),
+        }),
     getSecurityInfo: () => request('/api/staff/security-info'),
 
-    // 3. Attendance, Leaves & Payroll (/api/staff)
-    getMyAttendance: () => request('/api/staff/attendance'),
-    getMyLeaves: () => request('/api/staff/leaves'),
-    getMyPayroll: () => request('/api/staff/payroll'),
-
-    // 4. My Documents (/api/staff/documents)
-    getMyDocuments: () => request('/api/staff/documents'),
-
-    uploadDocument: (documentType, file) => {
-        const formData = new FormData();
-        formData.append('documentType', documentType);
-        formData.append('file', file);
-        return request('/api/staff/documents', {
-            method: 'POST',
-            body: formData,
-        });
+    getTodayPunch: () => request('/api/staff/attendance/today'),
+    punchIn: () => request('/api/staff/attendance/punch-in', { method: 'POST' }),
+    punchOut: () => request('/api/staff/attendance/punch-out', { method: 'POST' }),
+    getAttendance: (month) => {
+        const query = month ? `?month=${encodeURIComponent(month)}` : '';
+        return request(`/api/staff/attendance${query}`);
     },
 
+    getLeaves: () => request('/api/staff/leaves'),
+    applyLeave: (payload) =>
+        request('/api/staff/leaves', {
+            method: 'POST',
+            body: JSON.stringify(payload),
+        }),
+
+    getSalary: () => request('/api/staff/payroll'),
+    getPayslipReceipt: (payslipId) =>
+        request(`/api/staff/salary/payslip/${payslipId}/receipt`),
+
+    getDocuments: () => request('/api/staff/documents'),
+    uploadDocument: (formData) =>
+        request('/api/staff/documents', {
+            method: 'POST',
+            body: formData,
+        }),
+    deleteDocument: (documentId) =>
+        request(`/api/staff/documents/${documentId}`, {
+            method: 'DELETE',
+        }),
     getDocumentDownloadUrl: (documentId) =>
         `${API_BASE_URL}/api/staff/documents/${documentId}/download`,
 
-    // 5. Help & Support (/api/staff/support)
-    getMyTickets: () => request('/api/staff/support'),
-
-    createTicket: (payload) =>
+    getSupportTickets: () => request('/api/staff/support'),
+    submitSupportTicket: (payload) =>
         request('/api/staff/support', {
             method: 'POST',
             body: JSON.stringify(payload),

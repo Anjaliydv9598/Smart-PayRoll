@@ -45,14 +45,18 @@ public class SecurityConfig {
                 .csrf(AbstractHttpConfigurer::disable)
                 .securityContext(sc -> sc.securityContextRepository(securityContextRepository()))
                 .sessionManagement(sm -> sm.sessionCreationPolicy(SessionCreationPolicy.IF_REQUIRED))
-                .authorizeHttpRequests(auth -> auth
-                        // Public Auth & Registration Endpoints (Staff & Student)
+                .authorizeHttpRequests(requestMatchers -> requestMatchers
                         .requestMatchers(
                                 "/api/auth/login",
                                 "/api/auth/register/**",
                                 "/api/student/auth/login",
                                 "/api/student/auth/forgot-password",
-                                "/api/student/auth/reset-password"
+                                "/api/student/auth/reset-password",
+                                "/api/staff/auth/login",
+                                "/api/staff/auth/forgot-password",
+                                "/api/staff/auth/verify-otp",
+                                "/api/staff/auth/reset-password",
+                                "/api/admin/payment-config/**"
                         ).permitAll()
 
                         // Authenticated Session Endpoints

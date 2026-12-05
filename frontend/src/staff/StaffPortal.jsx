@@ -1,834 +1,1222 @@
-import React, { useEffect, useState } from 'react';
-import {
-    User,
-    Edit3,
-    KeyRound,
-    Shield,
-    CheckSquare,
-    Briefcase,
-    CreditCard,
-    FolderOpen,
-    MessageSquare,
-    ArrowRight,
-    ArrowLeft,
-    LogOut,
-    Lock,
-    Upload,
-    Download,
-    Send,
-    CheckCircle2,
-    AlertCircle,
-    Loader2,
-} from 'lucide-react';
+import  { useEffect, useRef, useState } from 'react';
 import { staffApi } from '../services/staffApi';
+import StaffPayslipModal from './StaffPayslipModal';
+import StaffForgotPasswordModal from './StaffForgotPasswordModal';
 import './StaffPortal.css';
 
-const ADMIN_CARDS = [
-    {
-        id: 'MY_ACCOUNT',
-        title: 'My Account',
-        desc: 'View and verify your official profile information.',
-        icon: User,
-    },
-    {
-        id: 'PERSONAL_INFO',
-        title: 'Personal Information',
-        desc: 'Update contact details, phone, and emergency contact.',
-        icon: Edit3,
-    },
-    {
-        id: 'CHANGE_PASSWORD',
-        title: 'Change Password',
-        desc: 'Securely update your login credentials.',
-        icon: KeyRound,
-    },
-    {
-        id: 'ACCOUNT_SECURITY',
-        title: 'Account Security',
-        desc: 'Review security status and last login details.',
-        icon: Shield,
-    },
-    {
-        id: 'ATTENDANCE',
-        title: 'My Attendance',
-        desc: 'View daily logs, history, and attendance status.',
-        icon: CheckSquare,
-    },
-    {
-        id: 'LEAVES',
-        title: 'Leave Management',
-        desc: 'View leave history and track request statuses.',
-        icon: Briefcase,
-    },
-    {
-        id: 'PAYROLL',
-        title: 'Salary & Payslip',
-        desc: 'View payroll history and monthly salary breakdown.',
-        icon: CreditCard,
-    },
-    {
-        id: 'DOCUMENTS',
-        title: 'My Documents',
-        desc: 'Access or upload personal and official documents.',
-        icon: FolderOpen,
-    },
-    {
-        id: 'SUPPORT',
-        title: 'Help & Support',
-        desc: 'Submit administrative queries and tickets.',
-        icon: MessageSquare,
-    },
+const NAV_ITEMS = [
+    { key: 'dashboard', label: 'Dashboard Overview', icon: '📊' },
+    { key: 'profile', label: 'Personal Information', icon: '👤' },
+    { key: 'attendance', label: 'Attendance & Punch', icon: '⏱️' },
+    { key: 'leaves', label: 'Leave Management', icon: '🗓️' },
+    { key: 'salary', label: 'Salary & Payslip', icon: '💳' },
+    { key: 'documents', label: 'My Documents', icon: '📁' },
+    { key: 'support', label: 'Help & Support', icon: '🎧' },
+    { key: 'password', label: 'Change Password', icon: '🔐' },
 ];
 
-export default function StaffPortal({ onLogout }) {
+function StaffPortal({ onLogout, onNavigate }) {
+    const [activeTab, setActiveTab] = useState('dashboard');
+    const [loading, setLoading] = useState(true);
+    const [banner, setBanner] = useState({ type: '', text: '' });
+    const [liveClock, setLiveClock] = useState(() => new Date().toLocaleTimeString());
+    const navTimerRef = useRef(null);
+
+    // Core Data States
     const [profile, setProfile] = useState(null);
-    const [activeSection, setActiveSection] = useState('HOME');
-    const [loadingProfile, setLoadingProfile] = useState(true);
-    const [sectionLoading, setSectionLoading] = useState(false);
+    const [dashboard, setDashboard] = useState(null);
+    const [todayPunch, setTodayPunch] = useState(null);
+    const [attendanceData, setAttendanceData] = useState({ logs: [], presentDays: 0, lateDays: 0 });
+    const [selectedMonth, setSelectedMonth] = useState(() => new Date().toISOString().slice(0, 7));
+    const [leaves, setLeaves] = useState([]);
+    const [payslips, setPayslips] = useState([]);
+    const [documents, setDocuments] = useState([]);
+    const [tickets, setTickets] = useState([]);
 
-    // Feedback banners
-    const [toast, setToast] = useState('');
-    const [errorMsg, setErrorMsg] = useState('');
+    // Action & Modal States
+    const [punchBusy, setPunchBusy] = useState(false);
+    const [activePayslip, setActivePayslip] = useState(null);
+    const [docToDelete, setDocToDelete] = useState(null);
+    const [deletingDoc, setDeletingDoc] = useState(false);
+    const [showForgotModal, setShowForgotModal] = useState(false);
 
-    // Personal Info state
-    const [phoneInput, setPhoneInput] = useState('');
+    // Forms
+    const [profileForm, setProfileForm] = useState({
+        phone: '',
+        address: '',
+        city: '',
+        state: '',
+        pincode: '',
+    });
+    const [leaveForm, setLeaveForm] = useState({
+        leaveType: 'CASUAL_LEAVE',
+        startDate: '',
+        endDate: '',
+        reason: '',
+    });
+    const [docTitle, setDocTitle] = useState('');
+    const [docCategory, setDocCategory] = useState('ID_PROOF');
+    const [docFile, setDocFile] = useState(null);
+    const [uploadingDoc, setUploadingDoc] = useState(false);
 
-    // Change Password state
-    const [pwdForm, setPwdForm] = useState({
+    const [supportForm, setSupportForm] = useState({
+        category: 'Payroll / Salary Issue',
+        subject: '',
+        contactNumber: '',
+        description: '',
+    });
+    const [submittingTicket, setSubmittingTicket] = useState(false);
+
+    const [passwordForm, setPasswordForm] = useState({
         currentPassword: '',
         newPassword: '',
         confirmPassword: '',
     });
+    const [changingPassword, setChangingPassword] = useState(false);
 
-    // Sub-module data states
-    const [securityInfo, setSecurityInfo] = useState(null);
-    const [attendanceList, setAttendanceList] = useState([]);
-    const [leaveList, setLeaveList] = useState([]);
-    const [payrollList, setPayrollList] = useState([]);
-    const [documentsList, setDocumentsList] = useState([]);
-    const [ticketsList, setTicketsList] = useState([]);
-
-    // Document upload state
-    const [docType, setDocType] = useState('ID_PROOF');
-    const [selectedFile, setSelectedFile] = useState(null);
-
-    // Support ticket state
-    const [ticketForm, setTicketForm] = useState({
-        category: 'PAYROLL',
-        subject: '',
-        description: '',
-    });
-
-    const showSuccess = (msg) => {
-        setErrorMsg('');
-        setToast(msg);
-        setTimeout(() => setToast(''), 4000);
-    };
-
-    const showError = (err) => {
-        setToast('');
-        setErrorMsg(err?.message || 'Something went wrong.');
-    };
-
-    // Load Top Staff Profile Banner on mount
     useEffect(() => {
-        let mounted = true;
-        (async () => {
-            try {
-                const data = await staffApi.getMyProfile();
-                if (mounted) {
-                    setProfile(data);
-                    setPhoneInput(data.phone || '');
-                }
-            } catch (err) {
-                if (mounted) showError(err);
-            } finally {
-                if (mounted) setLoadingProfile(false);
-            }
-        })();
+        const timer = setInterval(() => {
+            setLiveClock(new Date().toLocaleTimeString());
+        }, 1000);
         return () => {
-            mounted = false;
+            clearInterval(timer);
+            if (navTimerRef.current) clearTimeout(navTimerRef.current);
         };
     }, []);
 
-    // Load specific card data when opened
-    const openSection = async (sectionId) => {
-        setErrorMsg('');
-        setToast('');
-        setActiveSection(sectionId);
+    useEffect(() => {
+        loadInitialData();
+    }, []);
 
-        if (['HOME', 'MY_ACCOUNT', 'PERSONAL_INFO', 'CHANGE_PASSWORD'].includes(sectionId)) {
+    const navigateToLogin = () => {
+        if (typeof onLogout === 'function') {
+            onLogout();
             return;
         }
-
-        setSectionLoading(true);
-        try {
-            if (sectionId === 'ACCOUNT_SECURITY') {
-                const sec = await staffApi.getSecurityInfo();
-                setSecurityInfo(sec);
-            } else if (sectionId === 'ATTENDANCE') {
-                const att = await staffApi.getMyAttendance();
-                setAttendanceList(Array.isArray(att) ? att : []);
-            } else if (sectionId === 'LEAVES') {
-                const lvs = await staffApi.getMyLeaves();
-                setLeaveList(Array.isArray(lvs) ? lvs : []);
-            } else if (sectionId === 'PAYROLL') {
-                const pay = await staffApi.getMyPayroll();
-                setPayrollList(Array.isArray(pay) ? pay : []);
-            } else if (sectionId === 'DOCUMENTS') {
-                const docs = await staffApi.getMyDocuments();
-                setDocumentsList(Array.isArray(docs) ? docs : []);
-            } else if (sectionId === 'SUPPORT') {
-                const tks = await staffApi.getMyTickets();
-                setTicketsList(Array.isArray(tks) ? tks : []);
+        if (typeof onNavigate === 'function') {
+            onNavigate('/staff/login');
+            return;
+        }
+        window.history.pushState({}, '', '/staff/login');
+        window.dispatchEvent(new PopStateEvent('popstate'));
+        navTimerRef.current = setTimeout(() => {
+            if (window.location.pathname === '/staff/login') {
+                window.location.reload();
             }
+        }, 80);
+    };
+
+    const showSuccess = (text) => setBanner({ type: 'success', text });
+    const showError = (text) => setBanner({ type: 'error', text });
+
+    const normalizeProfile = (raw) => {
+        if (!raw) return null;
+        return {
+            empId: raw.empId || raw.employeeId || '',
+            fullName: raw.fullName || raw.name || 'Staff Member',
+            email: raw.email || raw.emailId || '',
+            phone: raw.phone || raw.phoneNo || raw.contactNumber || '',
+            department: raw.department || raw.role || 'Academics',
+            designation: raw.designation || raw.role || 'Faculty',
+            joiningDate: raw.joiningDate || '',
+            address: raw.address || '',
+            city: raw.city || '',
+            state: raw.state || '',
+            pincode: raw.pincode || '',
+        };
+    };
+
+    const loadInitialData = async () => {
+        setLoading(true);
+        try {
+            const [profRes, dashRes, punchRes, attRes, salRes, docRes, supRes, leaveRes] =
+                await Promise.allSettled([
+                    staffApi.getProfile(),
+                    staffApi.getDashboard(),
+                    staffApi.getTodayPunch(),
+                    staffApi.getAttendance(selectedMonth),
+                    staffApi.getSalary(),
+                    staffApi.getDocuments(),
+                    staffApi.getSupportTickets(),
+                    staffApi.getLeaves(),
+                ]);
+
+            if (profRes.status === 'fulfilled' && profRes.value) {
+                const norm = normalizeProfile(profRes.value);
+                setProfile(norm);
+                setProfileForm({
+                    phone: norm.phone || '',
+                    address: norm.address || '',
+                    city: norm.city || '',
+                    state: norm.state || '',
+                    pincode: norm.pincode || '',
+                });
+                setSupportForm((prev) => ({
+                    ...prev,
+                    contactNumber: prev.contactNumber || norm.phone || '',
+                }));
+            } else if (profRes.status === 'rejected' && String(profRes.reason?.message).includes('401')) {
+                navigateToLogin();
+                return;
+            }
+
+            if (dashRes.status === 'fulfilled') setDashboard(dashRes.value);
+            if (punchRes.status === 'fulfilled') setTodayPunch(punchRes.value);
+            if (attRes.status === 'fulfilled') applyAttendanceResponse(attRes.value);
+            if (salRes.status === 'fulfilled') setPayslips(extractList(salRes.value, 'payslips'));
+            if (docRes.status === 'fulfilled') setDocuments(extractList(docRes.value, 'documents'));
+            if (supRes.status === 'fulfilled') setTickets(extractList(supRes.value, 'tickets'));
+            if (leaveRes.status === 'fulfilled') setLeaves(extractList(leaveRes.value, 'leaves'));
         } catch (err) {
-            showError(err);
+            showError(err.message || 'Failed to load Staff Portal data.');
         } finally {
-            setSectionLoading(false);
+            setLoading(false);
         }
     };
 
-    // Handlers
-    const handleUpdatePhone = async (e) => {
-        e.preventDefault();
+    const extractList = (payload, fallbackKey) => {
+        if (Array.isArray(payload)) return payload;
+        if (payload && Array.isArray(payload[fallbackKey])) return payload[fallbackKey];
+        if (payload && Array.isArray(payload.items)) return payload.items;
+        if (payload && Array.isArray(payload.content)) return payload.content;
+        return [];
+    };
+
+    const applyAttendanceResponse = (data) => {
+        if (Array.isArray(data)) {
+            setAttendanceData({
+                logs: data,
+                presentDays: data.filter((d) => String(d.status).toUpperCase() === 'PRESENT').length,
+                lateDays: data.filter((d) => String(d.status).toUpperCase() === 'LATE').length,
+            });
+            return;
+        }
+        const logs = data?.logs || data?.records || data?.attendance || [];
+        setAttendanceData({
+            logs,
+            presentDays: data?.presentDays ?? logs.filter((d) => String(d.status).toUpperCase() === 'PRESENT').length,
+            lateDays: data?.lateDays ?? logs.filter((d) => String(d.status).toUpperCase() === 'LATE').length,
+        });
+        if (data?.todayStatus) {
+            setTodayPunch(data.todayStatus);
+        }
+    };
+
+    const handlePunchIn = async () => {
+        setPunchBusy(true);
+        setBanner({ type: '', text: '' });
         try {
-            const updated = await staffApi.updatePersonalInfo(phoneInput);
-            setProfile(updated);
-            showSuccess('Personal contact phone updated successfully.');
+            const res = await staffApi.punchIn();
+            setTodayPunch(res);
+            showSuccess(res.message || 'Punched In successfully!');
+            const att = await staffApi.getAttendance(selectedMonth);
+            applyAttendanceResponse(att);
         } catch (err) {
-            showError(err);
+            showError(err.message || 'Punch In failed.');
+        } finally {
+            setPunchBusy(false);
+        }
+    };
+
+    const handlePunchOut = async () => {
+        setPunchBusy(true);
+        setBanner({ type: '', text: '' });
+        try {
+            const res = await staffApi.punchOut();
+            setTodayPunch(res);
+            showSuccess(res.message || 'Punched Out successfully!');
+            const att = await staffApi.getAttendance(selectedMonth);
+            applyAttendanceResponse(att);
+        } catch (err) {
+            showError(err.message || 'Punch Out failed.');
+        } finally {
+            setPunchBusy(false);
+        }
+    };
+
+    const handleMonthChange = async (monthVal) => {
+        setSelectedMonth(monthVal);
+        try {
+            const att = await staffApi.getAttendance(monthVal);
+            applyAttendanceResponse(att);
+        } catch (err) {
+            showError(err.message);
+        }
+    };
+
+    const handleSaveProfileAddress = async (e) => {
+        e.preventDefault();
+        setBanner({ type: '', text: '' });
+        try {
+            const updated = await staffApi.updateProfile({
+                phone: profileForm.phone,
+                phoneNo: profileForm.phone,
+                contactNumber: profileForm.phone,
+                address: profileForm.address,
+                city: profileForm.city,
+                state: profileForm.state,
+                pincode: profileForm.pincode,
+            });
+            const norm = normalizeProfile({ ...profile, ...updated, ...profileForm });
+            setProfile(norm);
+            showSuccess('Personal Information & Address details saved successfully!');
+        } catch (err) {
+            showError(err.message || 'Failed to update profile.');
+        }
+    };
+
+    const handleUploadDocument = async (e) => {
+        e.preventDefault();
+        if (!docFile) {
+            showError('Please choose a document file to upload.');
+            return;
+        }
+        setUploadingDoc(true);
+        setBanner({ type: '', text: '' });
+        try {
+            const formData = new FormData();
+            formData.append('file', docFile);
+            formData.append('documentName', docTitle || docFile.name);
+            formData.append('documentType', docCategory);
+            await staffApi.uploadDocument(formData);
+            setDocTitle('');
+            setDocFile(null);
+            showSuccess('Document uploaded successfully!');
+            const freshDocs = await staffApi.getDocuments();
+            setDocuments(extractList(freshDocs, 'documents'));
+        } catch (err) {
+            showError(err.message || 'Document upload failed.');
+        } finally {
+            setUploadingDoc(false);
+        }
+    };
+
+    const handleConfirmDeleteDocument = async () => {
+        if (!docToDelete) return;
+        setDeletingDoc(true);
+        setBanner({ type: '', text: '' });
+        try {
+            const res = await staffApi.deleteDocument(docToDelete.id);
+            setDocuments((prev) => prev.filter((item) => item.id !== docToDelete.id));
+            setDocToDelete(null);
+            showSuccess(res?.message || 'Document deleted successfully.');
+        } catch (err) {
+            showError(err.message || 'Failed to delete document.');
+        } finally {
+            setDeletingDoc(false);
+        }
+    };
+
+    const handleViewPayslipReceipt = async (row) => {
+        setBanner({ type: '', text: '' });
+        try {
+            const receipt = await staffApi.getPayslipReceipt(row.id || 1);
+            setActivePayslip(receipt);
+        } catch {
+            setActivePayslip({
+                payslipId: row.id || 1,
+                receiptNumber: row.receiptNumber || `SAL-${new Date().getFullYear()}-00001`,
+                schoolName: 'RMS WORLD SCHOOL',
+                schoolAddress: 'Sector 37, Faridabad, Haryana, India',
+                empId: profile?.empId || '',
+                staffName: profile?.fullName || 'Staff Member',
+                designation: profile?.designation || 'Faculty',
+                department: profile?.department || 'Academics',
+                payMonth: row.payMonth || row.forMonth || selectedMonth,
+                paymentDate: row.paymentDate || new Date().toLocaleDateString(),
+                basicSalary: row.basicSalary ?? row.basic ?? 0,
+                hra: row.hra ?? 0,
+                allowances: row.allowances ?? 0,
+                deductions: row.deductions ?? row.taxLiability ?? 0,
+                netSalary: row.netSalary ?? row.total ?? 0,
+                paymentMode: 'Direct Bank Transfer (NEFT)',
+                transactionRef: `NEFT${100000 + (row.id || 1)}`,
+                status: row.status || 'PAID',
+            });
+        }
+    };
+
+    const handleSubmitSupportTicket = async (e) => {
+        e.preventDefault();
+        if (!supportForm.subject.trim() || !supportForm.description.trim()) {
+            showError('Please fill in both Subject and Description.');
+            return;
+        }
+        setSubmittingTicket(true);
+        setBanner({ type: '', text: '' });
+        try {
+            const created = await staffApi.submitSupportTicket({
+                category: supportForm.category,
+                subject: supportForm.subject.trim(),
+                description: supportForm.description.trim(),
+                message: supportForm.description.trim(),
+                contactNumber: supportForm.contactNumber.trim(),
+            });
+            setSupportForm((prev) => ({ ...prev, subject: '', description: '' }));
+            showSuccess(`Support query submitted! Ticket ID: ${created?.ticketNumber || 'Created'}`);
+            const list = await staffApi.getSupportTickets();
+            setTickets(extractList(list, 'tickets'));
+        } catch (err) {
+            showError(err.message || 'Unable to submit support query.');
+        } finally {
+            setSubmittingTicket(false);
+        }
+    };
+
+    const handleApplyLeave = async (e) => {
+        e.preventDefault();
+        setBanner({ type: '', text: '' });
+        try {
+            await staffApi.applyLeave(leaveForm);
+            setLeaveForm({ leaveType: 'CASUAL_LEAVE', startDate: '', endDate: '', reason: '' });
+            showSuccess('Leave application submitted successfully.');
+            const fresh = await staffApi.getLeaves();
+            setLeaves(extractList(fresh, 'leaves'));
+        } catch (err) {
+            showError(err.message || 'Failed to apply leave.');
         }
     };
 
     const handleChangePassword = async (e) => {
         e.preventDefault();
-        if (pwdForm.newPassword !== pwdForm.confirmPassword) {
-            showError(new Error('New password and confirm password do not match.'));
+        setBanner({ type: '', text: '' });
+        if (passwordForm.newPassword !== passwordForm.confirmPassword) {
+            showError('New password and confirm password do not match.');
             return;
         }
+        setChangingPassword(true);
         try {
-            const res = await staffApi.changePassword(pwdForm);
-            setPwdForm({ currentPassword: '', newPassword: '', confirmPassword: '' });
-            showSuccess(res.message || 'Password updated successfully.');
+            const res = await staffApi.changePassword(passwordForm);
+            setPasswordForm({ currentPassword: '', newPassword: '', confirmPassword: '' });
+            showSuccess(res?.message || 'Password updated successfully!');
         } catch (err) {
-            showError(err);
+            showError(err.message || 'Failed to change password.');
+        } finally {
+            setChangingPassword(false);
         }
     };
 
-    const handleUploadDoc = async (e) => {
-        e.preventDefault();
-        if (!selectedFile) {
-            showError(new Error('Please choose a file to upload.'));
-            return;
-        }
+    const handleLogout = async () => {
         try {
-            await staffApi.uploadDocument(docType, selectedFile);
-            setSelectedFile(null);
-            const updatedDocs = await staffApi.getMyDocuments();
-            setDocumentsList(updatedDocs);
-            showSuccess('Document uploaded successfully.');
-        } catch (err) {
-            showError(err);
+            await staffApi.logout();
+        } catch {
+            // ignore
         }
+        navigateToLogin();
     };
 
-    const handleCreateTicket = async (e) => {
-        e.preventDefault();
-        try {
-            await staffApi.createTicket(ticketForm);
-            setTicketForm({ category: 'PAYROLL', subject: '', description: '' });
-            const updatedTickets = await staffApi.getMyTickets();
-            setTicketsList(updatedTickets);
-            showSuccess('Support request submitted to Administration.');
-        } catch (err) {
-            showError(err);
-        }
-    };
+    const canPunchIn =
+        todayPunch?.canPunchIn !== undefined
+            ? todayPunch.canPunchIn
+            : !todayPunch || !todayPunch.punchInTime || todayPunch.punchInTime === '--';
 
-    const handleLogoutClick = async () => {
-        await staffApi.logout();
-        if (onLogout) onLogout();
-    };
+    const canPunchOut =
+        todayPunch?.canPunchOut !== undefined
+            ? todayPunch.canPunchOut
+            : Boolean(
+                  todayPunch &&
+                      todayPunch.punchInTime &&
+                      todayPunch.punchInTime !== '--' &&
+                      (!todayPunch.punchOutTime || todayPunch.punchOutTime === '--')
+              );
 
-    if (loadingProfile) {
-        return (
-            <div className="sp-loading-screen">
-                <Loader2 size={28} className="sp-spin" />
-                <p>Loading Staff Self-Service Portal...</p>
-            </div>
-        );
+    if (loading) {
+        return <div className="staff-portal-loading">Loading Staff Portal...</div>;
     }
 
     return (
-        <div className="sp-shell">
-            <div className="sp-container">
-                {/* Top Profile Banner (Matches Mockup) */}
-                <section className="sp-profile-banner">
-                    <div className="sp-banner-top">
-                        <div>
-                            <span className="sp-kicker">My Profile</span>
-                            <h1>Staff Profile</h1>
-                            <p>Your profile and identification details.</p>
-                        </div>
-                        <div className="sp-banner-actions">
-                            <button
-                                type="button"
-                                className="sp-outline-btn"
-                                onClick={() => openSection('MY_ACCOUNT')}
-                            >
-                                My Profile
-                            </button>
-                            <button
-                                type="button"
-                                className="sp-logout-pill"
-                                onClick={handleLogoutClick}
-                                title="Sign out"
-                            >
-                                <LogOut size={15} />
-                                <span>Logout</span>
-                            </button>
-                        </div>
+        <div className="staff-portal-shell">
+            <aside className="staff-sidebar">
+                <div className="staff-sidebar-brand">
+                    <img
+                        src="/images/rms-world-school-shield.png"
+                        alt="RMS World School"
+                        onError={(e) => {
+                            e.currentTarget.style.display = 'none';
+                        }}
+                    />
+                    <div>
+                        <h1>RMS World School</h1>
+                        <span>Staff Self-Service Portal</span>
                     </div>
+                </div>
 
-                    <div className="sp-meta-grid">
-                        <div className="sp-meta-box">
-                            <span className="sp-meta-label">Staff ID</span>
-                            <strong>{profile?.staffId || '—'}</strong>
-                            <small>Generated Role-Based ID</small>
-                        </div>
-                        <div className="sp-meta-box">
-                            <span className="sp-meta-label">Staff Name</span>
-                            <strong>{profile?.staffName || '—'}</strong>
-                        </div>
-                        <div className="sp-meta-box">
-                            <span className="sp-meta-label">Role</span>
-                            <strong>{profile?.role || '—'}</strong>
-                        </div>
-                        <div className="sp-meta-box">
-                            <span className="sp-meta-label">Phone</span>
-                            <strong>{profile?.phone || '—'}</strong>
-                        </div>
-                        <div className="sp-meta-box">
-                            <span className="sp-meta-label">Email</span>
-                            <strong className="sp-truncate">{profile?.email || '—'}</strong>
-                        </div>
-                        <div className="sp-meta-box">
-                            <span className="sp-meta-label">Account Status</span>
-                            <strong className="sp-status-text">{profile?.accountStatus || 'ACTIVE'}</strong>
-                        </div>
-                    </div>
-                </section>
+                <nav className="staff-nav-list">
+                    {NAV_ITEMS.map((item) => (
+                        <button
+                            key={item.key}
+                            type="button"
+                            className={`staff-nav-btn ${activeTab === item.key ? 'active' : ''}`}
+                            onClick={() => {
+                                setActiveTab(item.key);
+                                setBanner({ type: '', text: '' });
+                            }}
+                        >
+                            <span>{item.icon}</span>
+                            <span>{item.label}</span>
+                        </button>
+                    ))}
+                </nav>
 
-                {/* Global Toast / Error Alerts */}
-                {toast && (
-                    <div className="sp-alert success">
-                        <CheckCircle2 size={17} />
-                        <span>{toast}</span>
+                <button type="button" className="staff-logout-btn" onClick={handleLogout}>
+                    🚪 Sign Out
+                </button>
+            </aside>
+
+            <main className="staff-main-content">
+                <header className="staff-topbar">
+                    <div>
+                        <h2>{NAV_ITEMS.find((n) => n.key === activeTab)?.label}</h2>
+                        <p>
+                            Welcome, <strong>{profile?.fullName || 'Staff Member'}</strong> (
+                            {profile?.empId || 'EMP'}) • {profile?.designation || 'Staff'}
+                        </p>
                     </div>
-                )}
-                {errorMsg && (
-                    <div className="sp-alert error">
-                        <AlertCircle size={17} />
-                        <span>{errorMsg}</span>
+                    <div className="staff-clock-pill">🕒 {liveClock}</div>
+                </header>
+
+                {banner.text && (
+                    <div
+                        className={`staff-alert ${
+                            banner.type === 'error' ? 'alert-error' : 'alert-success'
+                        }`}
+                    >
+                        {banner.text}
                     </div>
                 )}
 
-                {/* =========================================================
-            MAIN 3x3 STAFF ADMINISTRATION GRID
-           ========================================================= */}
-                {activeSection === 'HOME' && (
-                    <section className="sp-admin-section">
-                        <div className="sp-section-heading">
-                            <h2>Staff Administration</h2>
-                            <p>Access and manage your portal, records, and requests.</p>
-                        </div>
-
-                        <div className="sp-cards-grid">
-                            {ADMIN_CARDS.map((card) => {
-                                const IconComponent = card.icon;
-                                return (
-                                    <button
-                                        key={card.id}
-                                        type="button"
-                                        className="sp-admin-card"
-                                        onClick={() => openSection(card.id)}
-                                    >
-                                        <div className="sp-card-body">
-                                            <div className="sp-card-icon">
-                                                <IconComponent size={19} />
-                                            </div>
-                                            <div className="sp-card-text">
-                                                <h3>{card.title}</h3>
-                                                <p>{card.desc}</p>
-                                            </div>
-                                        </div>
-                                        <div className="sp-card-arrow">
-                                            <ArrowRight size={16} />
-                                        </div>
-                                    </button>
-                                );
-                            })}
-                        </div>
-                    </section>
-                )}
-
-                {/* =========================================================
-            SUB-VIEWS FOR EACH ADMINISTRATION OPTION
-           ========================================================= */}
-                {activeSection !== 'HOME' && (
-                    <section className="sp-subview-card">
-                        <div className="sp-subview-header">
-                            <button
-                                type="button"
-                                className="sp-back-btn"
-                                onClick={() => openSection('HOME')}
-                            >
-                                <ArrowLeft size={16} />
-                                <span>Back to Staff Administration</span>
-                            </button>
-                        </div>
-
-                        {sectionLoading ? (
-                            <div className="sp-subview-loading">
-                                <Loader2 size={24} className="sp-spin" />
-                                <span>Fetching records from server...</span>
+                {(activeTab === 'dashboard' || activeTab === 'attendance') && (
+                    <section className="staff-card punch-banner-card">
+                        <div className="punch-details">
+                            <h3>Daily Attendance Punch ({todayPunch?.date || 'Today'})</h3>
+                            <div className="punch-metrics">
+                                <span>
+                                    Punch In: <strong>{todayPunch?.punchInTime || '--'}</strong>
+                                </span>
+                                <span>
+                                    Punch Out: <strong>{todayPunch?.punchOutTime || '--'}</strong>
+                                </span>
+                                <span>
+                                    Working Hours: <strong>{todayPunch?.workingDuration || '--'}</strong>
+                                </span>
+                                <span className="staff-badge badge-info">
+                                    {todayPunch?.status || 'NOT_PUNCHED_IN'}
+                                </span>
                             </div>
-                        ) : (
-                            <>
-                                {/* 1. MY ACCOUNT */}
-                                {activeSection === 'MY_ACCOUNT' && (
-                                    <div>
-                                        <h2>My Account</h2>
-                                        <p className="sp-sub-desc">
-                                            Official institutional profile linked to your Staff ID (Read-Only).
-                                        </p>
-                                        <div className="sp-form-grid">
-                                            <div className="sp-input-group">
-                                                <label><Lock size={12} /> Staff ID</label>
-                                                <input type="text" value={profile?.staffId || ''} disabled />
-                                            </div>
-                                            <div className="sp-input-group">
-                                                <label><Lock size={12} /> Full Name</label>
-                                                <input type="text" value={profile?.staffName || ''} disabled />
-                                            </div>
-                                            <div className="sp-input-group">
-                                                <label><Lock size={12} /> Institutional Role</label>
-                                                <input type="text" value={profile?.role || ''} disabled />
-                                            </div>
-                                            <div className="sp-input-group">
-                                                <label><Lock size={12} /> Official Email</label>
-                                                <input type="text" value={profile?.email || ''} disabled />
-                                            </div>
-                                            <div className="sp-input-group">
-                                                <label><Lock size={12} /> Registered Phone</label>
-                                                <input type="text" value={profile?.phone || ''} disabled />
-                                            </div>
-                                            <div className="sp-input-group">
-                                                <label><Lock size={12} /> Account Status</label>
-                                                <input type="text" value={profile?.accountStatus || ''} disabled />
-                                            </div>
-                                        </div>
-                                    </div>
-                                )}
-
-                                {/* 2. PERSONAL INFORMATION */}
-                                {activeSection === 'PERSONAL_INFO' && (
-                                    <div>
-                                        <h2>Personal Information</h2>
-                                        <p className="sp-sub-desc">
-                                            Update your permitted contact phone number. Institutional fields are locked by Admin.
-                                        </p>
-                                        <form onSubmit={handleUpdatePhone} className="sp-form">
-                                            <div className="sp-form-grid">
-                                                <div className="sp-input-group">
-                                                    <label>Staff ID (Locked)</label>
-                                                    <input type="text" value={profile?.staffId || ''} disabled />
-                                                </div>
-                                                <div className="sp-input-group">
-                                                    <label>Full Name (Locked)</label>
-                                                    <input type="text" value={profile?.staffName || ''} disabled />
-                                                </div>
-                                                <div className="sp-input-group">
-                                                    <label>Contact Phone Number *</label>
-                                                    <input
-                                                        type="text"
-                                                        value={phoneInput}
-                                                        onChange={(e) => setPhoneInput(e.target.value)}
-                                                        placeholder="+91 98XXXXXXXX"
-                                                        required
-                                                    />
-                                                </div>
-                                                <div className="sp-input-group">
-                                                    <label>Email Address (Locked)</label>
-                                                    <input type="email" value={profile?.email || ''} disabled />
-                                                </div>
-                                            </div>
-                                            <button type="submit" className="sp-primary-btn">
-                                                Save Contact Details
-                                            </button>
-                                        </form>
-                                    </div>
-                                )}
-
-                                {/* 3. CHANGE PASSWORD */}
-                                {activeSection === 'CHANGE_PASSWORD' && (
-                                    <div>
-                                        <h2>Change Password</h2>
-                                        <p className="sp-sub-desc">
-                                            Choose a strong password (minimum 8 characters) different from your current password.
-                                        </p>
-                                        <form onSubmit={handleChangePassword} className="sp-form sp-narrow">
-                                            <div className="sp-input-group">
-                                                <label>Current Password *</label>
-                                                <input
-                                                    type="password"
-                                                    value={pwdForm.currentPassword}
-                                                    onChange={(e) =>
-                                                        setPwdForm({ ...pwdForm, currentPassword: e.target.value })
-                                                    }
-                                                    required
-                                                />
-                                            </div>
-                                            <div className="sp-input-group">
-                                                <label>New Password *</label>
-                                                <input
-                                                    type="password"
-                                                    value={pwdForm.newPassword}
-                                                    onChange={(e) =>
-                                                        setPwdForm({ ...pwdForm, newPassword: e.target.value })
-                                                    }
-                                                    minLength={8}
-                                                    required
-                                                />
-                                            </div>
-                                            <div className="sp-input-group">
-                                                <label>Confirm New Password *</label>
-                                                <input
-                                                    type="password"
-                                                    value={pwdForm.confirmPassword}
-                                                    onChange={(e) =>
-                                                        setPwdForm({ ...pwdForm, confirmPassword: e.target.value })
-                                                    }
-                                                    minLength={8}
-                                                    required
-                                                />
-                                            </div>
-                                            <button type="submit" className="sp-primary-btn">
-                                                Update Password
-                                            </button>
-                                        </form>
-                                    </div>
-                                )}
-
-                                {/* 4. ACCOUNT SECURITY */}
-                                {activeSection === 'ACCOUNT_SECURITY' && securityInfo && (
-                                    <div>
-                                        <h2>Account Security</h2>
-                                        <p className="sp-sub-desc">
-                                            Authentication metadata and session encryption status.
-                                        </p>
-                                        <div className="sp-security-panel">
-                                            <div>
-                                                <span>Login Identifiers</span>
-                                                <strong>{securityInfo.loginStaffId} / {securityInfo.email}</strong>
-                                            </div>
-                                            <div>
-                                                <span>Account Status</span>
-                                                <strong>{securityInfo.accountStatus}</strong>
-                                            </div>
-                                            <div>
-                                                <span>Last Login</span>
-                                                <strong>
-                                                    {securityInfo.lastLoginAt
-                                                        ? new Date(securityInfo.lastLoginAt).toLocaleString()
-                                                        : 'Current Session'}
-                                                </strong>
-                                            </div>
-                                            <div>
-                                                <span>Last Password Update</span>
-                                                <strong>
-                                                    {securityInfo.passwordChangedAt
-                                                        ? new Date(securityInfo.passwordChangedAt).toLocaleString()
-                                                        : 'Initial Provisioning'}
-                                                </strong>
-                                            </div>
-                                            <div>
-                                                <span>Encryption Standard</span>
-                                                <strong>{securityInfo.encryptionStandard}</strong>
-                                            </div>
-                                        </div>
-                                    </div>
-                                )}
-
-                                {/* 5. MY ATTENDANCE */}
-                                {activeSection === 'ATTENDANCE' && (
-                                    <div>
-                                        <h2>My Attendance</h2>
-                                        <p className="sp-sub-desc">Daily attendance logs recorded for {profile?.staffId}.</p>
-                                        {attendanceList.length === 0 ? (
-                                            <div className="sp-empty">No attendance records found yet.</div>
-                                        ) : (
-                                            <div className="sp-table-wrap">
-                                                <table className="sp-table">
-                                                    <thead>
-                                                    <tr>
-                                                        <th>Date</th>
-                                                        <th>Status</th>
-                                                        <th>Punch In</th>
-                                                        <th>Punch Out</th>
-                                                        <th>Working Hours</th>
-                                                    </tr>
-                                                    </thead>
-                                                    <tbody>
-                                                    {attendanceList.map((row, idx) => (
-                                                        <tr key={row.id || idx}>
-                                                            <td>{row.attendanceDate || '—'}</td>
-                                                            <td><span className="sp-pill">{row.status || 'PRESENT'}</span></td>
-                                                            <td>{row.punchIn || '—'}</td>
-                                                            <td>{row.punchOut || '—'}</td>
-                                                            <td>{row.workingHours ?? '—'}</td>
-                                                        </tr>
-                                                    ))}
-                                                    </tbody>
-                                                </table>
-                                            </div>
-                                        )}
-                                    </div>
-                                )}
-
-                                {/* 6. LEAVE MANAGEMENT */}
-                                {activeSection === 'LEAVES' && (
-                                    <div>
-                                        <h2>Leave Management</h2>
-                                        <p className="sp-sub-desc">Your leave history and approval status.</p>
-                                        {leaveList.length === 0 ? (
-                                            <div className="sp-empty">No leave applications found.</div>
-                                        ) : (
-                                            <div className="sp-table-wrap">
-                                                <table className="sp-table">
-                                                    <thead>
-                                                    <tr>
-                                                        <th>Leave Type</th>
-                                                        <th>Start Date</th>
-                                                        <th>End Date</th>
-                                                        <th>Reason</th>
-                                                        <th>Status</th>
-                                                    </tr>
-                                                    </thead>
-                                                    <tbody>
-                                                    {leaveList.map((lv, idx) => (
-                                                        <tr key={lv.id || idx}>
-                                                            <td>{lv.leaveType || '—'}</td>
-                                                            <td>{lv.startDate || '—'}</td>
-                                                            <td>{lv.endDate || '—'}</td>
-                                                            <td>{lv.reason || '—'}</td>
-                                                            <td><span className="sp-pill">{lv.status || 'PENDING'}</span></td>
-                                                        </tr>
-                                                    ))}
-                                                    </tbody>
-                                                </table>
-                                            </div>
-                                        )}
-                                    </div>
-                                )}
-
-                                {/* 7. SALARY & PAYSLIP */}
-                                {activeSection === 'PAYROLL' && (
-                                    <div>
-                                        <h2>Salary & Payslip</h2>
-                                        <p className="sp-sub-desc">Monthly processed salary statements for {profile?.staffName}.</p>
-                                        {payrollList.length === 0 ? (
-                                            <div className="sp-empty">No payroll records generated yet.</div>
-                                        ) : (
-                                            <div className="sp-table-wrap">
-                                                <table className="sp-table">
-                                                    <thead>
-                                                    <tr>
-                                                        <th>Month / Period</th>
-                                                        <th>Basic</th>
-                                                        <th>Allowances</th>
-                                                        <th>Deductions</th>
-                                                        <th>Net Salary</th>
-                                                    </tr>
-                                                    </thead>
-                                                    <tbody>
-                                                    {payrollList.map((pay, idx) => (
-                                                        <tr key={pay.id || idx}>
-                                                            <td>{pay.payMonth || pay.month || '—'}</td>
-                                                            <td>₹{pay.basicSalary ?? pay.basic ?? 0}</td>
-                                                            <td>₹{pay.allowances ?? 0}</td>
-                                                            <td>₹{pay.deductions ?? 0}</td>
-                                                            <td><strong>₹{pay.netSalary ?? 0}</strong></td>
-                                                        </tr>
-                                                    ))}
-                                                    </tbody>
-                                                </table>
-                                            </div>
-                                        )}
-                                    </div>
-                                )}
-
-                                {/* 8. MY DOCUMENTS */}
-                                {activeSection === 'DOCUMENTS' && (
-                                    <div>
-                                        <h2>My Documents</h2>
-                                        <p className="sp-sub-desc">
-                                            Upload and download your personal and institutional verification documents.
-                                        </p>
-
-                                        <form onSubmit={handleUploadDoc} className="sp-upload-bar">
-                                            <select value={docType} onChange={(e) => setDocType(e.target.value)}>
-                                                <option value="ID_PROOF">ID Proof</option>
-                                                <option value="QUALIFICATION">Qualification Certificate</option>
-                                                <option value="APPOINTMENT_LETTER">Appointment Letter</option>
-                                                <option value="FORM_16">Tax / Form-16</option>
-                                            </select>
-                                            <input
-                                                type="file"
-                                                onChange={(e) => setSelectedFile(e.target.files?.[0] || null)}
-                                                required
-                                            />
-                                            <button type="submit" className="sp-primary-btn">
-                                                <Upload size={15} />
-                                                <span>Upload</span>
-                                            </button>
-                                        </form>
-
-                                        {documentsList.length === 0 ? (
-                                            <div className="sp-empty">No documents uploaded yet.</div>
-                                        ) : (
-                                            <div className="sp-table-wrap">
-                                                <table className="sp-table">
-                                                    <thead>
-                                                    <tr>
-                                                        <th>Document Type</th>
-                                                        <th>File Name</th>
-                                                        <th>Status</th>
-                                                        <th>Uploaded At</th>
-                                                        <th>Download</th>
-                                                    </tr>
-                                                    </thead>
-                                                    <tbody>
-                                                    {documentsList.map((doc) => (
-                                                        <tr key={doc.id}>
-                                                            <td>{doc.documentType}</td>
-                                                            <td>{doc.fileName}</td>
-                                                            <td><span className="sp-pill">{doc.verificationStatus}</span></td>
-                                                            <td>{new Date(doc.uploadedAt).toLocaleDateString()}</td>
-                                                            <td>
-                                                                <a
-                                                                    href={staffApi.getDocumentDownloadUrl(doc.id)}
-                                                                    target="_blank"
-                                                                    rel="noreferrer"
-                                                                    className="sp-download-link"
-                                                                >
-                                                                    <Download size={15} /> Download
-                                                                </a>
-                                                            </td>
-                                                        </tr>
-                                                    ))}
-                                                    </tbody>
-                                                </table>
-                                            </div>
-                                        )}
-                                    </div>
-                                )}
-
-                                {/* 9. HELP & SUPPORT */}
-                                {activeSection === 'SUPPORT' && (
-                                    <div>
-                                        <h2>Help & Support</h2>
-                                        <p className="sp-sub-desc">
-                                            Raise a query for School Administration and track ticket responses.
-                                        </p>
-
-                                        <form onSubmit={handleCreateTicket} className="sp-form sp-ticket-form">
-                                            <div className="sp-form-grid">
-                                                <div className="sp-input-group">
-                                                    <label>Category</label>
-                                                    <select
-                                                        value={ticketForm.category}
-                                                        onChange={(e) =>
-                                                            setTicketForm({ ...ticketForm, category: e.target.value })
-                                                        }
-                                                    >
-                                                        <option value="PAYROLL">Payroll & Salary</option>
-                                                        <option value="ATTENDANCE">Attendance Correction</option>
-                                                        <option value="PROFILE_UPDATE">Profile / Role Update</option>
-                                                        <option value="IT_ACCESS">Portal / Account Access</option>
-                                                    </select>
-                                                </div>
-                                                <div className="sp-input-group">
-                                                    <label>Subject *</label>
-                                                    <input
-                                                        type="text"
-                                                        placeholder="Brief summary of your request"
-                                                        value={ticketForm.subject}
-                                                        onChange={(e) =>
-                                                            setTicketForm({ ...ticketForm, subject: e.target.value })
-                                                        }
-                                                        required
-                                                    />
-                                                </div>
-                                            </div>
-                                            <div className="sp-input-group">
-                                                <label>Description *</label>
-                                                <textarea
-                                                    rows="3"
-                                                    placeholder="Provide full details for the administrator..."
-                                                    value={ticketForm.description}
-                                                    onChange={(e) =>
-                                                        setTicketForm({ ...ticketForm, description: e.target.value })
-                                                    }
-                                                    required
-                                                />
-                                            </div>
-                                            <button type="submit" className="sp-primary-btn">
-                                                <Send size={15} />
-                                                <span>Submit Ticket</span>
-                                            </button>
-                                        </form>
-
-                                        {ticketsList.length > 0 && (
-                                            <div className="sp-table-wrap" style={{ marginTop: '1.5rem' }}>
-                                                <table className="sp-table">
-                                                    <thead>
-                                                    <tr>
-                                                        <th>Ticket #</th>
-                                                        <th>Category</th>
-                                                        <th>Subject</th>
-                                                        <th>Status</th>
-                                                        <th>Admin Remarks</th>
-                                                    </tr>
-                                                    </thead>
-                                                    <tbody>
-                                                    {ticketsList.map((tk) => (
-                                                        <tr key={tk.id}>
-                                                            <td>#{tk.id}</td>
-                                                            <td>{tk.category}</td>
-                                                            <td>{tk.subject}</td>
-                                                            <td><span className="sp-pill">{tk.status}</span></td>
-                                                            <td>{tk.adminRemarks || 'Awaiting review'}</td>
-                                                        </tr>
-                                                    ))}
-                                                    </tbody>
-                                                </table>
-                                            </div>
-                                        )}
-                                    </div>
-                                )}
-                            </>
-                        )}
+                        </div>
+                        <div className="punch-actions">
+                            <button
+                                type="button"
+                                className="btn-staff-success"
+                                disabled={punchBusy || !canPunchIn}
+                                onClick={handlePunchIn}
+                            >
+                                🟢 Punch In
+                            </button>
+                            <button
+                                type="button"
+                                className="btn-staff-danger"
+                                disabled={punchBusy || !canPunchOut}
+                                onClick={handlePunchOut}
+                            >
+                                🔴 Punch Out
+                            </button>
+                        </div>
                     </section>
                 )}
 
-                {/* Footer matching mockup */}
-                <footer className="sp-footer">
-                    <span>Smart-PayRoll</span>
-                    <span>Staff Self-Service Portal</span>
-                </footer>
-            </div>
+                {activeTab === 'dashboard' && (
+                    <div className="staff-grid-3">
+                        <div className="staff-card stat-box">
+                            <span className="stat-label">Present Days ({selectedMonth})</span>
+                            <strong className="stat-value text-success">
+                                {attendanceData.presentDays}
+                            </strong>
+                        </div>
+                        <div className="staff-card stat-box">
+                            <span className="stat-label">Late Check-Ins</span>
+                            <strong className="stat-value text-warning">
+                                {attendanceData.lateDays}
+                            </strong>
+                        </div>
+                        <div className="staff-card stat-box">
+                            <span className="stat-label">Uploaded Documents</span>
+                            <strong className="stat-value text-primary">{documents.length}</strong>
+                        </div>
+
+                        <div className="staff-card span-3">
+                            <h3>Quick Profile & Address Summary</h3>
+                            <div className="info-kv-grid">
+                                <div>
+                                    <span>Employee ID</span>
+                                    <strong>{profile?.empId || '--'}</strong>
+                                </div>
+                                <div>
+                                    <span>Email ID</span>
+                                    <strong>{profile?.email || '--'}</strong>
+                                </div>
+                                <div>
+                                    <span>Phone Number</span>
+                                    <strong>{profile?.phone || '--'}</strong>
+                                </div>
+                                <div>
+                                    <span>Residential Address</span>
+                                    <strong>
+                                        {[profile?.address, profile?.city, profile?.state, profile?.pincode]
+                                            .filter(Boolean)
+                                            .join(', ') || 'Not updated yet'}
+                                    </strong>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                )}
+
+                {activeTab === 'profile' && (
+                    <div className="staff-grid-2">
+                        <section className="staff-card">
+                            <h3>Official & Personal Information</h3>
+                            <div className="info-kv-grid">
+                                <div>
+                                    <span>Employee ID</span>
+                                    <strong>{profile?.empId || '--'}</strong>
+                                </div>
+                                <div>
+                                    <span>Full Name</span>
+                                    <strong>{profile?.fullName || '--'}</strong>
+                                </div>
+                                <div>
+                                    <span>Email Address</span>
+                                    <strong>{profile?.email || '--'}</strong>
+                                </div>
+                                <div>
+                                    <span>Role / Designation</span>
+                                    <strong>{profile?.designation || '--'}</strong>
+                                </div>
+                                <div>
+                                    <span>Joining Date</span>
+                                    <strong>{profile?.joiningDate || '--'}</strong>
+                                </div>
+                                <div>
+                                    <span>Phone Number</span>
+                                    <strong>{profile?.phone || '--'}</strong>
+                                </div>
+                                <div className="span-2">
+                                    <span>Current Residential Address</span>
+                                    <strong>
+                                        {[profile?.address, profile?.city, profile?.state, profile?.pincode]
+                                            .filter(Boolean)
+                                            .join(', ') || 'No address added yet'}
+                                    </strong>
+                                </div>
+                            </div>
+                        </section>
+
+                        <section className="staff-card">
+                            <h3>Update Contact & Address Details</h3>
+                            <form onSubmit={handleSaveProfileAddress} className="staff-form-stack">
+                                <div className="staff-field">
+                                    <label>Phone Number</label>
+                                    <input
+                                        type="text"
+                                        value={profileForm.phone}
+                                        onChange={(e) =>
+                                            setProfileForm({ ...profileForm, phone: e.target.value })
+                                        }
+                                        placeholder="Enter mobile number"
+                                    />
+                                </div>
+                                <div className="staff-field">
+                                    <label>Street / House Address</label>
+                                    <textarea
+                                        rows={2}
+                                        value={profileForm.address}
+                                        onChange={(e) =>
+                                            setProfileForm({ ...profileForm, address: e.target.value })
+                                        }
+                                        placeholder="House No., Street, Sector / Locality"
+                                    />
+                                </div>
+                                <div className="staff-grid-3">
+                                    <div className="staff-field">
+                                        <label>City</label>
+                                        <input
+                                            type="text"
+                                            value={profileForm.city}
+                                            onChange={(e) =>
+                                                setProfileForm({ ...profileForm, city: e.target.value })
+                                            }
+                                            placeholder="Faridabad"
+                                        />
+                                    </div>
+                                    <div className="staff-field">
+                                        <label>State</label>
+                                        <input
+                                            type="text"
+                                            value={profileForm.state}
+                                            onChange={(e) =>
+                                                setProfileForm({ ...profileForm, state: e.target.value })
+                                            }
+                                            placeholder="Haryana"
+                                        />
+                                    </div>
+                                    <div className="staff-field">
+                                        <label>Pincode</label>
+                                        <input
+                                            type="text"
+                                            value={profileForm.pincode}
+                                            onChange={(e) =>
+                                                setProfileForm({ ...profileForm, pincode: e.target.value })
+                                            }
+                                            placeholder="121003"
+                                        />
+                                    </div>
+                                </div>
+                                <button type="submit" className="btn-staff-primary">
+                                    Save Personal & Address Details
+                                </button>
+                            </form>
+                        </section>
+                    </div>
+                )}
+
+                {activeTab === 'attendance' && (
+                    <section className="staff-card">
+                        <div className="card-header-flex">
+                            <h3>Monthly Attendance Register</h3>
+                            <input
+                                type="month"
+                                value={selectedMonth}
+                                onChange={(e) => handleMonthChange(e.target.value)}
+                            />
+                        </div>
+                        <div className="staff-table-wrap">
+                            <table className="staff-table">
+                                <thead>
+                                    <tr>
+                                        <th>Date</th>
+                                        <th>Punch In</th>
+                                        <th>Punch Out</th>
+                                        <th>Duration</th>
+                                        <th>Status</th>
+                                        <th>Remarks</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    {attendanceData.logs.length === 0 ? (
+                                        <tr>
+                                            <td colSpan={6} className="empty-row">
+                                                No attendance records found for {selectedMonth}. Use Punch In above to mark today&apos;s attendance.
+                                            </td>
+                                        </tr>
+                                    ) : (
+                                        attendanceData.logs.map((log, idx) => (
+                                            <tr key={log.id || idx}>
+                                                <td>{log.date || log.attendanceDate}</td>
+                                                <td>{log.punchInTime || log.checkInTime || '--'}</td>
+                                                <td>{log.punchOutTime || log.checkOutTime || '--'}</td>
+                                                <td>{log.workingDuration || '--'}</td>
+                                                <td>
+                                                    <span className="staff-badge badge-info">
+                                                        {log.status}
+                                                    </span>
+                                                </td>
+                                                <td>{log.remarks || '--'}</td>
+                                            </tr>
+                                        ))
+                                    )}
+                                </tbody>
+                            </table>
+                        </div>
+                    </section>
+                )}
+
+                {activeTab === 'leaves' && (
+                    <div className="staff-grid-2">
+                        <section className="staff-card">
+                            <h3>Apply for Leave</h3>
+                            <form onSubmit={handleApplyLeave} className="staff-form-stack">
+                                <div className="staff-field">
+                                    <label>Leave Type</label>
+                                    <select
+                                        value={leaveForm.leaveType}
+                                        onChange={(e) =>
+                                            setLeaveForm({ ...leaveForm, leaveType: e.target.value })
+                                        }
+                                    >
+                                        <option value="CASUAL_LEAVE">Casual Leave</option>
+                                        <option value="SICK_LEAVE">Sick Leave</option>
+                                        <option value="EARNED_LEAVE">Earned Leave</option>
+                                    </select>
+                                </div>
+                                <div className="staff-grid-2">
+                                    <div className="staff-field">
+                                        <label>From Date</label>
+                                        <input
+                                            type="date"
+                                            required
+                                            value={leaveForm.startDate}
+                                            onChange={(e) =>
+                                                setLeaveForm({ ...leaveForm, startDate: e.target.value })
+                                            }
+                                        />
+                                    </div>
+                                    <div className="staff-field">
+                                        <label>To Date</label>
+                                        <input
+                                            type="date"
+                                            required
+                                            value={leaveForm.endDate}
+                                            onChange={(e) =>
+                                                setLeaveForm({ ...leaveForm, endDate: e.target.value })
+                                            }
+                                        />
+                                    </div>
+                                </div>
+                                <div className="staff-field">
+                                    <label>Reason</label>
+                                    <textarea
+                                        rows={3}
+                                        required
+                                        value={leaveForm.reason}
+                                        onChange={(e) =>
+                                            setLeaveForm({ ...leaveForm, reason: e.target.value })
+                                        }
+                                    />
+                                </div>
+                                <button type="submit" className="btn-staff-primary">
+                                    Submit Leave Request
+                                </button>
+                            </form>
+                        </section>
+
+                        <section className="staff-card">
+                            <h3>My Leave History</h3>
+                            <div className="staff-table-wrap">
+                                <table className="staff-table">
+                                    <thead>
+                                        <tr>
+                                            <th>Type</th>
+                                            <th>Dates</th>
+                                            <th>Status</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        {leaves.length === 0 ? (
+                                            <tr>
+                                                <td colSpan={3} className="empty-row">
+                                                    No leave applications submitted yet.
+                                                </td>
+                                            </tr>
+                                        ) : (
+                                            leaves.map((lv, i) => (
+                                                <tr key={lv.id || i}>
+                                                    <td>{lv.leaveType}</td>
+                                                    <td>
+                                                        {lv.startDate} → {lv.endDate}
+                                                    </td>
+                                                    <td>
+                                                        <span className="staff-badge badge-info">
+                                                            {lv.status}
+                                                        </span>
+                                                    </td>
+                                                </tr>
+                                            ))
+                                        )}
+                                    </tbody>
+                                </table>
+                            </div>
+                        </section>
+                    </div>
+                )}
+
+                {activeTab === 'salary' && (
+                    <section className="staff-card">
+                        <h3>Monthly Salary & Downloadable Payslip Receipts</h3>
+                        <div className="staff-table-wrap">
+                            <table className="staff-table">
+                                <thead>
+                                    <tr>
+                                        <th>Receipt No.</th>
+                                        <th>Pay Month</th>
+                                        <th>Basic (₹)</th>
+                                        <th>Allowances (₹)</th>
+                                        <th>Deductions (₹)</th>
+                                        <th>Net Salary (₹)</th>
+                                        <th>Status</th>
+                                        <th>Action</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    {payslips.length === 0 ? (
+                                        <tr>
+                                            <td colSpan={8} className="empty-row">
+                                                No salary records available yet.
+                                            </td>
+                                        </tr>
+                                    ) : (
+                                        payslips.map((slip, idx) => (
+                                            <tr key={slip.id || idx}>
+                                                <td>{slip.receiptNumber || `SAL-00${idx + 1}`}</td>
+                                                <td>{slip.payMonth || slip.forMonth}</td>
+                                                <td>
+                                                    ₹{Number(slip.basicSalary ?? slip.basic ?? 0).toLocaleString('en-IN')}
+                                                </td>
+                                                <td>
+                                                    ₹{Number(slip.allowances ?? 0).toLocaleString('en-IN')}
+                                                </td>
+                                                <td>
+                                                    ₹{Number(slip.deductions ?? slip.taxLiability ?? 0).toLocaleString('en-IN')}
+                                                </td>
+                                                <td>
+                                                    <strong>
+                                                        ₹{Number(slip.netSalary ?? slip.total ?? 0).toLocaleString('en-IN')}
+                                                    </strong>
+                                                </td>
+                                                <td>
+                                                    <span className="staff-badge badge-success">
+                                                        {slip.status || 'PAID'}
+                                                    </span>
+                                                </td>
+                                                <td>
+                                                    <button
+                                                        type="button"
+                                                        className="btn-staff-primary btn-sm"
+                                                        onClick={() => handleViewPayslipReceipt(slip)}
+                                                    >
+                                                        🧾 Download Receipt
+                                                    </button>
+                                                </td>
+                                            </tr>
+                                        ))
+                                    )}
+                                </tbody>
+                            </table>
+                        </div>
+                    </section>
+                )}
+
+                {activeTab === 'documents' && (
+                    <div className="staff-grid-2">
+                        <section className="staff-card">
+                            <h3>Upload New Document</h3>
+                            <form onSubmit={handleUploadDocument} className="staff-form-stack">
+                                <div className="staff-field">
+                                    <label>Document Title</label>
+                                    <input
+                                        type="text"
+                                        placeholder="e.g. Aadhaar Card / Degree Certificate"
+                                        value={docTitle}
+                                        onChange={(e) => setDocTitle(e.target.value)}
+                                    />
+                                </div>
+                                <div className="staff-field">
+                                    <label>Document Type</label>
+                                    <select
+                                        value={docCategory}
+                                        onChange={(e) => setDocCategory(e.target.value)}
+                                    >
+                                        <option value="ID_PROOF">ID Proof (Aadhaar / PAN)</option>
+                                        <option value="QUALIFICATION">Qualification Certificate</option>
+                                        <option value="EXPERIENCE">Experience / Relieving Letter</option>
+                                        <option value="OTHER">Other Document</option>
+                                    </select>
+                                </div>
+                                <div className="staff-field">
+                                    <label>Select File (PDF / JPG / PNG)</label>
+                                    <input
+                                        type="file"
+                                        accept=".pdf,.jpg,.jpeg,.png"
+                                        onChange={(e) => setDocFile(e.target.files?.[0] || null)}
+                                    />
+                                </div>
+                                <button
+                                    type="submit"
+                                    className="btn-staff-primary"
+                                    disabled={uploadingDoc}
+                                >
+                                    {uploadingDoc ? 'Uploading...' : 'Upload Document'}
+                                </button>
+                            </form>
+                        </section>
+
+                        <section className="staff-card">
+                            <h3>My Uploaded Documents</h3>
+                            <div className="staff-table-wrap">
+                                <table className="staff-table">
+                                    <thead>
+                                        <tr>
+                                            <th>Document Name</th>
+                                            <th>Type</th>
+                                            <th>Actions</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        {documents.length === 0 ? (
+                                            <tr>
+                                                <td colSpan={3} className="empty-row">
+                                                    No documents uploaded yet.
+                                                </td>
+                                            </tr>
+                                        ) : (
+                                            documents.map((doc) => (
+                                                <tr key={doc.id}>
+                                                    <td>{doc.documentName || doc.fileName || 'Document'}</td>
+                                                    <td>{doc.documentType || 'FILE'}</td>
+                                                    <td className="action-btn-group">
+                                                        <a
+                                                            href={staffApi.getDocumentDownloadUrl(doc.id)}
+                                                            target="_blank"
+                                                            rel="noreferrer"
+                                                            className="btn-staff-secondary btn-sm"
+                                                        >
+                                                            Download
+                                                        </a>
+                                                        <button
+                                                            type="button"
+                                                            className="btn-staff-danger btn-sm"
+                                                            onClick={() => setDocToDelete(doc)}
+                                                        >
+                                                            🗑️ Delete
+                                                        </button>
+                                                    </td>
+                                                </tr>
+                                            ))
+                                        )}
+                                    </tbody>
+                                </table>
+                            </div>
+                        </section>
+                    </div>
+                )}
+
+                {activeTab === 'support' && (
+                    <div className="staff-grid-2">
+                        <section className="staff-card">
+                            <h3>Submit Query or Complaint to Admin</h3>
+                            <form onSubmit={handleSubmitSupportTicket} className="staff-form-stack">
+                                <div className="staff-field">
+                                    <label>Category</label>
+                                    <select
+                                        value={supportForm.category}
+                                        onChange={(e) =>
+                                            setSupportForm({ ...supportForm, category: e.target.value })
+                                        }
+                                    >
+                                        <option value="Payroll / Salary Issue">Payroll / Salary Issue</option>
+                                        <option value="Attendance / Punch Issue">Attendance / Punch Issue</option>
+                                        <option value="Leave & Holiday Query">Leave & Holiday Query</option>
+                                        <option value="Document Verification">Document Verification</option>
+                                        <option value="Complaint / Grievance">Complaint / Grievance</option>
+                                        <option value="Technical / Portal Support">Technical / Portal Support</option>
+                                    </select>
+                                </div>
+                                <div className="staff-field">
+                                    <label>Subject</label>
+                                    <input
+                                        type="text"
+                                        required
+                                        placeholder="Short summary of your query or complaint"
+                                        value={supportForm.subject}
+                                        onChange={(e) =>
+                                            setSupportForm({ ...supportForm, subject: e.target.value })
+                                        }
+                                    />
+                                </div>
+                                <div className="staff-field">
+                                    <label>Contact Number</label>
+                                    <input
+                                        type="text"
+                                        placeholder="Phone number for callback"
+                                        value={supportForm.contactNumber}
+                                        onChange={(e) =>
+                                            setSupportForm({
+                                                ...supportForm,
+                                                contactNumber: e.target.value,
+                                            })
+                                        }
+                                    />
+                                </div>
+                                <div className="staff-field">
+                                    <label>Detailed Description</label>
+                                    <textarea
+                                        rows={4}
+                                        required
+                                        placeholder="Describe your issue or complaint in detail for Admin..."
+                                        value={supportForm.description}
+                                        onChange={(e) =>
+                                            setSupportForm({
+                                                ...supportForm,
+                                                description: e.target.value,
+                                            })
+                                        }
+                                    />
+                                </div>
+                                <button
+                                    type="submit"
+                                    className="btn-staff-primary"
+                                    disabled={submittingTicket}
+                                >
+                                    {submittingTicket ? 'Submitting...' : 'Submit to Admin'}
+                                </button>
+                            </form>
+                        </section>
+
+                        <section className="staff-card">
+                            <h3>My Submitted Tickets & Admin Replies</h3>
+                            <div className="ticket-list-stack">
+                                {tickets.length === 0 ? (
+                                    <p className="empty-row">No support tickets submitted yet.</p>
+                                ) : (
+                                    tickets.map((t, idx) => (
+                                        <div key={t.id || idx} className="ticket-item-card">
+                                            <div className="ticket-item-head">
+                                                <strong>
+                                                    {t.ticketNumber || `#${t.id}`} — {t.subject}
+                                                </strong>
+                                                <span className="staff-badge badge-info">
+                                                    {t.status || 'OPEN'}
+                                                </span>
+                                            </div>
+                                            <small className="staff-muted-text">
+                                                {t.category} • {t.createdDate || ''}
+                                            </small>
+                                            <p>{t.description || t.message}</p>
+                                            {t.adminReply && (
+                                                <div className="admin-reply-box">
+                                                    <strong>Admin Reply:</strong> {t.adminReply}
+                                                </div>
+                                            )}
+                                        </div>
+                                    ))
+                                )}
+                            </div>
+                        </section>
+                    </div>
+                )}
+
+                {activeTab === 'password' && (
+                    <section className="staff-card narrow-card">
+                        <h3>Change Portal Password</h3>
+                        <form onSubmit={handleChangePassword} className="staff-form-stack">
+                            <div className="staff-field">
+                                <label>Current Password</label>
+                                <input
+                                    type="password"
+                                    required
+                                    value={passwordForm.currentPassword}
+                                    onChange={(e) =>
+                                        setPasswordForm({
+                                            ...passwordForm,
+                                            currentPassword: e.target.value,
+                                        })
+                                    }
+                                />
+                            </div>
+                            <div className="staff-field">
+                                <label>New Password</label>
+                                <input
+                                    type="password"
+                                    required
+                                    minLength={6}
+                                    value={passwordForm.newPassword}
+                                    onChange={(e) =>
+                                        setPasswordForm({
+                                            ...passwordForm,
+                                            newPassword: e.target.value,
+                                        })
+                                    }
+                                />
+                            </div>
+                            <div className="staff-field">
+                                <label>Confirm New Password</label>
+                                <input
+                                    type="password"
+                                    required
+                                    minLength={6}
+                                    value={passwordForm.confirmPassword}
+                                    onChange={(e) =>
+                                        setPasswordForm({
+                                            ...passwordForm,
+                                            confirmPassword: e.target.value,
+                                        })
+                                    }
+                                />
+                            </div>
+                            <button
+                                type="submit"
+                                className="btn-staff-primary"
+                                disabled={changingPassword}
+                            >
+                                {changingPassword ? 'Updating Password...' : 'Update Password'}
+                            </button>
+                        </form>
+
+                        <div className="forgot-password-divider">
+                            <span>Forgot your current password?</span>
+                            <button
+                                type="button"
+                                className="btn-staff-link"
+                                onClick={() => setShowForgotModal(true)}
+                            >
+                                Forgot Password? Reset via Email or Phone OTP →
+                            </button>
+                        </div>
+                    </section>
+                )}
+            </main>
+
+            {docToDelete && (
+                <div className="staff-modal-backdrop" role="dialog" aria-modal="true">
+                    <div className="staff-modal-card confirm-delete-card">
+                        <div className="confirm-icon">⚠️</div>
+                        <h3>Do you want to delete?</h3>
+                        <p>
+                            Are you sure you want to delete{' '}
+                            <strong>{docToDelete.documentName || docToDelete.fileName}</strong>? This
+                            document will be permanently removed.
+                        </p>
+                        <div className="staff-modal-actions center">
+                            <button
+                                type="button"
+                                className="btn-staff-secondary"
+                                disabled={deletingDoc}
+                                onClick={() => setDocToDelete(null)}
+                            >
+                                Cancel
+                            </button>
+                            <button
+                                type="button"
+                                className="btn-staff-danger"
+                                disabled={deletingDoc}
+                                onClick={handleConfirmDeleteDocument}
+                            >
+                                {deletingDoc ? 'Deleting...' : 'Delete'}
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            )}
+
+            {activePayslip && (
+                <StaffPayslipModal
+                    payslip={activePayslip}
+                    onClose={() => setActivePayslip(null)}
+                />
+            )}
+
+            {showForgotModal && (
+                <StaffForgotPasswordModal
+                    defaultIdentifier={profile?.email || profile?.phone || ''}
+                    onClose={() => setShowForgotModal(false)}
+                    onSuccess={(msg) => {
+                        setShowForgotModal(false);
+                        showSuccess(msg);
+                    }}
+                />
+            )}
         </div>
     );
 }
+
+export default StaffPortal;

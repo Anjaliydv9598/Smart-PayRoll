@@ -2,11 +2,12 @@ package com.school.management.student.repository;
 
 import com.school.management.student.entity.StudentFeePayment;
 import org.springframework.data.jpa.repository.JpaRepository;
-import org.springframework.stereotype.Repository;
 
 import java.util.List;
+import java.util.Optional;
 
-@Repository
 public interface StudentFeePaymentRepository extends JpaRepository<StudentFeePayment, Long> {
     List<StudentFeePayment> findByStudentIdOrderByPaymentDateDescIdDesc(Long studentId);
+    Optional<StudentFeePayment> findByIdAndStudentId(Long id, Long studentId);
+    boolean existsByTransactionReferenceIgnoreCase(String transactionReference);
 }

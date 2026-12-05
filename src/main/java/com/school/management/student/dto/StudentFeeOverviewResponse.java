@@ -25,10 +25,12 @@ public record StudentFeeOverviewResponse(
 
     public record PaymentHistoryItem(
             Long id,
+            String receiptNumber,
             String feeType,
             BigDecimal amountPaid,
             String paymentDate,
             String paymentMode,
+            String paymentApp,
             String transactionReference,
             String status
     ) {}

@@ -5,6 +5,13 @@ public final class StudentEnums {
     private StudentEnums() {
     }
 
+    public enum PaymentTransactionStatus {
+        SUCCESS,
+        PENDING_VERIFICATION,
+        REJECTED,
+        FAILED
+    }
+
     public enum StudentStatus {
         ACTIVE,
         INACTIVE,
@@ -23,12 +30,6 @@ public final class StudentEnums {
         PAID,
         PARTIAL,
         UNPAID
-    }
-
-    public enum PaymentTransactionStatus {
-        SUCCESS,
-        PENDING,
-        FAILED
     }
 
     public enum ExamStatus {

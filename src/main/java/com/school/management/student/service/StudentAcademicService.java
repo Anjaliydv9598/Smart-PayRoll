@@ -197,10 +197,16 @@ public class StudentAcademicService {
         List<PaymentHistoryItem> paymentHistory = payments.stream()
                 .map(p -> new PaymentHistoryItem(
                         p.getId(),
+                        p.getReceiptNumber() != null
+                                ? p.getReceiptNumber()
+                                : String.format("RCP-2026-%05d", p.getId()),
                         p.getFeeType(),
                         p.getAmountPaid(),
                         p.getPaymentDate().format(DISPLAY_DATE_FMT),
-                        p.getPaymentMode() != null ? p.getPaymentMode() : "Online",
+                        p.getPaymentMode() != null ? p.getPaymentMode() : "UPI",
+                        p.getPaymentApp() != null
+                                ? p.getPaymentApp()
+                                : (p.getPaymentMode() != null ? p.getPaymentMode() : "UPI"),
                         p.getTransactionReference(),
                         formatEnumLabel(p.getStatus().name())
                 ))

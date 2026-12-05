@@ -42,4 +42,6 @@ public class StaffDocument {
     @CreationTimestamp
     @Column(name = "uploaded_at", nullable = false, updatable = false)
     private LocalDateTime uploadedAt;
+
+
 }
