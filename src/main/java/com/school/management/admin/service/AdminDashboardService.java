@@ -2,8 +2,13 @@ package com.school.management.admin.service;
 
 import com.school.management.admin.dto.AdminDashboardResponse;
 import com.school.management.admin.dto.EmployeeDistributionResponse;
+import com.school.management.admin.repository.SchoolRepository;
+import com.school.management.attendance.entity.Attendance;
+import com.school.management.attendance.repository.AttendanceRepository;
 import com.school.management.employee.entity.Employee;
 import com.school.management.employee.repository.EmployeeRepository;
+import com.school.management.leave.entity.Leave;
+import com.school.management.leave.repository.LeaveRepository;
 import com.school.management.staff.entity.SupportTicket;
 import com.school.management.staff.repository.SupportTicketRepository;
 import lombok.AllArgsConstructor;
@@ -23,7 +28,10 @@ import java.util.List;
 public class AdminDashboardService {
 
     private final EmployeeRepository employeeRepository;
+    private final AttendanceRepository attendanceRepository;
+    private final LeaveRepository leaveRepository;
     private final SupportTicketRepository supportTicketRepository;
+    private final SchoolRepository schoolRepository;
     private final JdbcTemplate jdbcTemplate;
 
     @Data
@@ -63,14 +71,29 @@ public class AdminDashboardService {
 
     public AdminDashboardResponse getLiveDashboardSummary() {
         long totalEmployees = employeeRepository.count();
-        long presentToday = queryCountSafe(
+        LocalDate today = LocalDate.now();
+
+        List<Attendance> todayRecords = attendanceRepository.findAll().stream()
+                .filter(a -> today.equals(a.getAttendanceDate()))
+                .toList();
+
+        long jpaPresent = todayRecords.stream()
+                .filter(a -> a.getStatus() != null && !"ABSENT".equalsIgnoreCase(a.getStatus().name()))
+                .count();
+
+        long staffPresent = queryCountSafe(
                 "SELECT COUNT(*) FROM staff_attendance WHERE attendance_date = ? AND UPPER(status) IN ('PRESENT', 'LATE', 'HALF_DAY')",
-                LocalDate.now()
+                today
         );
-        long onLeave = queryCountSafe(
-                "SELECT COUNT(*) FROM staff_leaves WHERE UPPER(status) = 'APPROVED' AND ? BETWEEN start_date AND end_date",
-                LocalDate.now()
-        );
+
+        long presentToday = Math.max(jpaPresent, staffPresent);
+
+        long onLeave = leaveRepository.findAll().stream()
+                .filter(l -> l.getStatus() != null && "APPROVED".equalsIgnoreCase(l.getStatus().name()))
+                .filter(l -> l.getStartDate() != null && l.getEndDate() != null
+                        && !today.isBefore(l.getStartDate()) && !today.isAfter(l.getEndDate()))
+                .count();
+
         long absentToday = Math.max(0L, totalEmployees - presentToday - onLeave);
         return getDashboardSummary(totalEmployees, presentToday, onLeave, absentToday);
     }
@@ -103,6 +126,7 @@ public class AdminDashboardService {
     public AdminOverviewResponse getFullOverview() {
         AdminDashboardResponse summary = getLiveDashboardSummary();
         EmployeeDistributionResponse distribution = getEmployeeDistribution();
+        LocalDate today = LocalDate.now();
 
         List<Employee> employees = employeeRepository.findAll();
         BigDecimal totalMonthlyPayroll = employees.stream()
@@ -114,11 +138,20 @@ public class AdminDashboardService {
                 .filter(t -> !"RESOLVED".equalsIgnoreCase(t.getStatus()) && !"CLOSED".equalsIgnoreCase(t.getStatus()))
                 .count();
 
-        long pendingLeaves = queryCountSafe("SELECT COUNT(*) FROM staff_leaves WHERE UPPER(status) = 'PENDING'");
-        long missingPunchOut = queryCountSafe(
-                "SELECT COUNT(*) FROM staff_attendance WHERE attendance_date = ? AND punch_in_time IS NOT NULL AND punch_out_time IS NULL",
-                LocalDate.now()
-        );
+        long pendingLeaves = leaveRepository.findAll().stream()
+                .filter(l -> l.getStatus() != null && "PENDING".equalsIgnoreCase(l.getStatus().name()))
+                .count();
+
+        long missingPunchOut = attendanceRepository.findAll().stream()
+                .filter(a -> today.equals(a.getAttendanceDate()))
+                .filter(a -> a.getPunchIn() != null && a.getPunchOut() == null)
+                .count();
+
+        var schoolOpt = schoolRepository.findAll().stream().findFirst();
+        String schoolName = schoolOpt.map(s -> s.getSchoolName() != null ? s.getSchoolName() : "RMS World School")
+                .orElse("RMS World School");
+        String academicSession = schoolOpt.map(s -> s.getAcademicSession() != null ? s.getAcademicSession() : "2026–2027")
+                .orElse("2026–2027");
 
         return AdminOverviewResponse.builder()
                 .summary(summary)
@@ -128,8 +161,8 @@ public class AdminDashboardService {
                 .totalTicketsCount(allTickets.size())
                 .pendingLeavesCount(pendingLeaves)
                 .missingPunchOutCount(missingPunchOut)
-                .schoolName("RMS World School")
-                .academicSession("2026–2027")
+                .schoolName(schoolName)
+                .academicSession(academicSession)
                 .build();
     }
 

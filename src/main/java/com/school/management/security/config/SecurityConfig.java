@@ -5,7 +5,6 @@ import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.config.annotation.authentication.configuration.AuthenticationConfiguration;
@@ -46,6 +45,7 @@ public class SecurityConfig {
                 .securityContext(sc -> sc.securityContextRepository(securityContextRepository()))
                 .sessionManagement(sm -> sm.sessionCreationPolicy(SessionCreationPolicy.IF_REQUIRED))
                 .authorizeHttpRequests(requestMatchers -> requestMatchers
+                        // Public Auth & Password Reset Endpoints
                         .requestMatchers(
                                 "/api/auth/login",
                                 "/api/auth/register/**",
@@ -59,14 +59,23 @@ public class SecurityConfig {
                                 "/api/admin/payment-config/**"
                         ).permitAll()
 
+                        // Admin Portal & Shared HR/Payroll/Holiday Endpoints
+                        .requestMatchers(
+                                "/api/admin/**",
+                                "/employees/**",
+                                "/api/employees/**",
+                                "/api/holidays/**",
+                                "/api/payroll/**",
+                                "/api/attendance/**",
+                                "/api/leave/**"
+                        ).permitAll()
+
                         // Authenticated Session Endpoints
                         .requestMatchers("/api/auth/**", "/api/student/auth/**").authenticated()
 
                         // Role-Protected Portals
                         .requestMatchers("/api/student/**").hasRole("STUDENT")
                         .requestMatchers("/api/staff/**").hasRole("STAFF")
-                        .requestMatchers(HttpMethod.GET, "/api/holidays/**").hasAnyRole("ADMIN", "STAFF", "STUDENT")
-                        .requestMatchers("/api/admin/**", "/api/employees/**").hasRole("ADMIN")
 
                         .anyRequest().authenticated()
                 )
